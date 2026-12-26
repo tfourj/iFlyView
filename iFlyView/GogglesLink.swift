@@ -90,6 +90,15 @@ final class GogglesLink: ObservableObject {
     }
 }
 
+/// Counts what arrived in one session, for troubleshooting.
+private struct LinkStats {
+    var controlFrames = 0
+    var videoPackets = 0
+    var identityRequests = 0
+    var heartbeats = 0
+    var kinds: Set<String> = []
+}
+
 /// Owns the EASession. All stream work happens on this thread's run loop.
 final class SessionWorker: Thread, StreamDelegate {
     var onState: (LinkState, String) -> Void = { _, _ in }
@@ -104,8 +113,10 @@ final class SessionWorker: Thread, StreamDelegate {
     private static let readSize = 65_536
     private var readBuffer = [UInt8](repeating: 0, count: SessionWorker.readSize)
     private var seq: UInt16 = 0
-    private var registered = false
-    private var lastRegister = Date.distantPast
+    private var registration = Registration(openedAt: Date())
+    private var stats = LinkStats()
+    private var lastReport = Date.distantPast
+    private let log = Logger(subsystem: "iFlyView", category: "session")
     private var isLive = false
     private var lastVideo = Date.distantPast
     private var ended = false
@@ -137,11 +148,13 @@ final class SessionWorker: Thread, StreamDelegate {
             s.schedule(in: .current, forMode: .default)
             s.open()
         }
+        registration = Registration(openedAt: Date())
         onState(.connecting, "Session open, registering")
 
         while !isCancelled && !ended {
             autoreleasepool {
-                if !registered, Date().timeIntervalSince(lastRegister) >= 1 { register() }
+                if registration.isDue(at: Date(), isLive: isLive) { register() }
+                reportWaiting()
                 if isLive, Date().timeIntervalSince(lastVideo) > 2 {
                     isLive = false
                     onState(.connected, "Video stopped")
@@ -177,7 +190,12 @@ final class SessionWorker: Thread, StreamDelegate {
             var packets: [(UInt8, [UInt8])] = []
             tunnel.feed(readBuffer[0..<n]) { packets.append(($0, $1)) }
             for (channel, payload) in packets {
-                if channel == Tunnel.control { handleControl(payload) } else { handleVideo(payload) }
+                if channel == Tunnel.control {
+                    DumlFrame.parseAll(payload).forEach(handleControl)
+                } else {
+                    stats.videoPackets += 1
+                    handleVideo(payload)
+                }
             }
         }
     }
@@ -192,18 +210,52 @@ final class SessionWorker: Thread, StreamDelegate {
         }
     }
 
-    private func handleControl(_ payload: [UInt8]) {
-        guard let frame = DumlFrame(payload) else { return }
-        if frame.isResponse, frame.cmdSet == 0x00, frame.cmdId == 0x88,
-           frame.payload.first == 0x18, !registered {
-            registered = true
-            if !isLive { onState(.connected, "Registered, no video yet") }
+    private func handleControl(_ frame: DumlFrame) {
+        stats.controlFrames += 1
+        logFirst(frame)
+        let wasAccepted = registration.isAccepted
+        registration.handle(response: frame)
+        if registration.isAccepted, !wasAccepted, !isLive { onState(.connected, "Registered, no video yet") }
+
+        guard let reply = AppMessages.reply(to: frame) else { return }
+        send(reply)
+        switch (frame.cmdSet, frame.cmdId) {
+        case (0x00, 0x81):
+            stats.identityRequests += 1
+            registration.identified(at: Date())
+        case (0x00, 0x88) where frame.payload.first == 0x19:
+            stats.heartbeats += 1
+        default: break
         }
-        if let reply = AppMessages.reply(to: frame) { send(reply) }
+    }
+
+    /// Logs each kind of message once, to show what the goggles send.
+    private func logFirst(_ frame: DumlFrame) {
+        let kind = String(format: "%02x -> %02x  %02x/%02x %@", frame.src, frame.dst, frame.cmdSet, frame.cmdId,
+                          frame.isResponse ? "response" : "request")
+        guard stats.kinds.insert(kind).inserted else { return }
+        let bytes = frame.payload.prefix(24).map { String(format: "%02x", $0) }.joined(separator: " ")
+        log.info("\(kind, privacy: .public)  \(bytes, privacy: .public)")
+    }
+
+    /// While there is no video, shows once a second what has arrived.
+    private func reportWaiting() {
+        guard !isLive, Date().timeIntervalSince(lastReport) >= 1 else { return }
+        lastReport = Date()
+        let counts = """
+            version \(registration.isVersionAccepted ? "ok" : "no"), tries \(registration.attempts), \
+            identity \(stats.identityRequests), heartbeat \(stats.heartbeats)
+            control \(stats.controlFrames), video \(stats.videoPackets), skipped \(tunnel.skippedBytes)
+            """
+        if registration.isAccepted {
+            onState(.connected, "Registered, no video yet\n\(counts)")
+        } else {
+            onState(.connecting, "Session open, registering\n\(counts)")
+        }
     }
 
     private func register() {
-        lastRegister = Date()
+        registration.attempted(at: Date())
         for payload in [AppMessages.register, AppMessages.version] {
             send(AppMessages.request(payload, seq: seq))
             seq &+= 1

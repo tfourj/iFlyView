@@ -61,7 +61,11 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) {
             if showDetail {
-                Text(detail).font(.footnote.monospaced()).foregroundStyle(.secondary).padding()
+                Text(detail)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding()
             }
         }
         .contentShape(Rectangle())
