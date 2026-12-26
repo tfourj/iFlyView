@@ -58,6 +58,20 @@ struct DumlFrame {
     }
 }
 
+extension DumlFrame {
+    /// Parses the back-to-back frames in one control packet.
+    static func parseAll(_ b: [UInt8]) -> [DumlFrame] {
+        var frames: [DumlFrame] = []
+        var i = 0
+        while b.count - i >= 13 {
+            guard let frame = DumlFrame(Array(b[i...])) else { i += 1; continue }
+            frames.append(frame)
+            i += 13 + frame.payload.count
+        }
+        return frames
+    }
+}
+
 // MARK: - App side of the control channel
 
 enum AppMessages {
@@ -95,6 +109,35 @@ enum AppMessages {
         }
         return DumlFrame(src: f.dst, dst: f.src, seq: f.seq, isResponse: true, ackType: 0,
                          cmdSet: f.cmdSet, cmdId: f.cmdId, payload: payload)
+    }
+}
+
+/// Decides when to register. Phones do it about 0.4 s after answering the first identity request.
+struct Registration {
+    private let openedAt: Date
+    private var identifiedAt: Date?
+    private var lastAttempt = Date.distantPast
+    private(set) var isAccepted = false
+    private(set) var isVersionAccepted = false
+    private(set) var attempts = 0
+
+    init(openedAt: Date) { self.openedAt = openedAt }
+
+    func isDue(at now: Date, isLive: Bool) -> Bool {
+        let sinceLast = now.timeIntervalSince(lastAttempt)
+        if isAccepted { return !isLive && sinceLast >= 3 }      // accepted, but no video came
+        if let identifiedAt { return now.timeIntervalSince(identifiedAt) >= 0.4 && sinceLast >= 1 }
+        return now.timeIntervalSince(openedAt) >= 3 && sinceLast >= 1
+    }
+
+    mutating func attempted(at now: Date) { lastAttempt = now; attempts += 1 }
+
+    mutating func identified(at now: Date) { if identifiedAt == nil { identifiedAt = now } }
+
+    mutating func handle(response frame: DumlFrame) {
+        guard frame.isResponse, frame.cmdSet == 0x00, frame.cmdId == 0x88 else { return }
+        if frame.payload.first == 0x18 { isAccepted = true }
+        if frame.payload.first == 0x1D { isVersionAccepted = true }
     }
 }
 
