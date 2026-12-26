@@ -1,24 +1,227 @@
-//
-//  ContentView.swift
-//  iFlyView
-//
-//  Created by Taj Tkalec on 27. 12. 2026.
-//
-
+import AVFoundation
 import SwiftUI
 
 struct ContentView: View {
+    @ObservedObject var link: GogglesLink
+    @ObservedObject var video: VideoSink
+
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VideoView(layer: video.layer)
+                .ignoresSafeArea()
+                .opacity(link.state == .live ? 1 : 0)
+            if link.state == .live {
+                ViewerView(video: video).transition(.opacity)
+            } else {
+                HomeView(state: link.state, detail: link.detail).transition(.opacity)
+            }
+            if let notice = video.notice { Toast(text: notice) }
         }
-        .padding()
+        .animation(.easeInOut(duration: 0.35), value: link.state)
+        .animation(.easeInOut(duration: 0.25), value: video.notice)
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .task(id: video.notice) {
+            guard video.notice != nil else { return }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if !Task.isCancelled { video.notice = nil }
+        }
     }
 }
 
-#Preview {
-    ContentView()
+// MARK: - Home
+
+struct HomeView: View {
+    let state: LinkState
+    let detail: String
+    @State private var showDetail = false
+
+    private var isConnected: Bool { state == .connected || state == .live }
+
+    private var title: String {
+        switch state {
+        case .disconnected: return "Not Connected"
+        case .connecting: return "Connecting"
+        case .connected, .live: return "Connected"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 40) {
+            outline.accessibilityHidden(true)
+            HStack(spacing: 8) {
+                if isConnected { Circle().fill(.green).frame(width: 8, height: 8) }
+                Text(title)
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(isConnected ? Color.white : Color.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) {
+            if showDetail {
+                Text(detail).font(.footnote.monospaced()).foregroundStyle(.secondary).padding()
+            }
+        }
+        .contentShape(Rectangle())
+        .onLongPressGesture { showDetail.toggle() }
+    }
+
+    @ViewBuilder private var outline: some View {
+        let image = Image("Goggles")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 220)
+            .foregroundStyle(.white)
+        if state == .connecting {
+            image.phaseAnimator([0.35, 1.0]) { view, opacity in
+                view.opacity(opacity)
+            } animation: { _ in
+                .easeInOut(duration: 0.9)
+            }
+        } else {
+            image.opacity(isConnected ? 1 : 0.35)
+        }
+    }
+}
+
+// MARK: - Viewer
+
+struct ViewerView: View {
+    @ObservedObject var video: VideoSink
+    @AppStorage("fillScreen") private var fillScreen = false
+    @State private var showControls = true
+    @State private var touches = 0
+
+    private var isRecording: Bool { video.recordingSince != nil }
+
+    var body: some View {
+        ZStack {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { showControls.toggle(); touches += 1 }
+                .accessibilityLabel("Show or hide controls")
+                .accessibilityAddTraits(.isButton)
+
+            VStack {
+                if let start = video.recordingSince { RecordingTime(start: start) }
+                Spacer()
+                if showControls {
+                    HStack(spacing: 28) {
+                        RecordButton(isRecording: isRecording) {
+                            isRecording ? video.stopRecording() : video.startRecording()
+                            touches += 1
+                        }
+                        Button {
+                            fillScreen.toggle()
+                            touches += 1
+                        } label: {
+                            Image(systemName: fillScreen ? "arrow.down.right.and.arrow.up.left"
+                                                         : "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 19, weight: .medium))
+                                .frame(width: 48, height: 48)
+                        }
+                        .accessibilityLabel(fillScreen ? "Fit video" : "Fill screen")
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .padding(.vertical, 16)
+        }
+        .animation(.easeInOut(duration: 0.25), value: showControls)
+        .onAppear { applyFill() }
+        .onChange(of: fillScreen) { applyFill() }
+        .task(id: touches) {
+            guard showControls else { return }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if !Task.isCancelled, !UIAccessibility.isVoiceOverRunning { showControls = false }
+        }
+    }
+
+    private func applyFill() {
+        video.layer.videoGravity = fillScreen ? .resizeAspectFill : .resizeAspect
+    }
+}
+
+struct RecordButton: View {
+    let isRecording: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().strokeBorder(.white, lineWidth: 3)
+                RoundedRectangle(cornerRadius: isRecording ? 5 : 18, style: .continuous)
+                    .fill(.red)
+                    .frame(width: isRecording ? 20 : 36, height: isRecording ? 20 : 36)
+            }
+            .frame(width: 48, height: 48)
+        }
+        .animation(.easeInOut(duration: 0.2), value: isRecording)
+        .accessibilityLabel(isRecording ? "Stop recording" : "Record")
+    }
+}
+
+struct RecordingTime: View {
+    let start: Date
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(.red).frame(width: 8, height: 8)
+            Text(start, style: .timer)
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .foregroundStyle(.white)
+        }
+        .fixedSize()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: Capsule())
+    }
+}
+
+struct Toast: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.top, 16)
+            .transition(.opacity)
+    }
+}
+
+// MARK: - Video layer
+
+struct VideoView: UIViewRepresentable {
+    let layer: AVSampleBufferDisplayLayer
+
+    final class Host: UIView {
+        var video: AVSampleBufferDisplayLayer?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            video?.frame = bounds
+            CATransaction.commit()
+        }
+    }
+
+    func makeUIView(context: Context) -> Host {
+        let view = Host()
+        view.video = layer
+        view.layer.addSublayer(layer)
+        return view
+    }
+
+    func updateUIView(_ view: Host, context: Context) {}
 }
