@@ -4,6 +4,9 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var link: GogglesLink
     @ObservedObject var video: VideoSink
+    @AppStorage(ScreenOrientation.key) private var orientation = ScreenOrientation.landscape
+    @State private var isSettingsOpen = false
+    @State private var settingsButton = CGRect.zero
 
     var body: some View {
         ZStack {
@@ -12,14 +15,22 @@ struct ContentView: View {
                 .ignoresSafeArea()
                 .opacity(link.state == .live ? 1 : 0)
             if link.state == .live {
-                ViewerView(video: video).transition(.opacity)
+                ViewerView(video: video, isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
+                    .transition(.opacity)
             } else {
-                HomeView(state: link.state, detail: link.detail).transition(.opacity)
+                HomeView(state: link.state, detail: link.detail, isSettingsOpen: $isSettingsOpen,
+                         settingsButton: $settingsButton)
+                    .transition(.opacity)
+            }
+            if isSettingsOpen {
+                SettingsOverlay(source: settingsButton) { isSettingsOpen = false }
+                    .transition(.identity)
             }
             if let notice = video.notice { Toast(text: notice) }
         }
         .animation(.easeInOut(duration: 0.35), value: link.state)
         .animation(.easeInOut(duration: 0.25), value: video.notice)
+        .onChange(of: orientation) { orientation.apply() }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task(id: video.notice) {
@@ -35,6 +46,8 @@ struct ContentView: View {
 struct HomeView: View {
     let state: LinkState
     let detail: String
+    @Binding var isSettingsOpen: Bool
+    @Binding var settingsButton: CGRect
     @State private var showDetail = false
 
     private var isConnected: Bool { state == .connected || state == .live }
@@ -77,6 +90,10 @@ struct HomeView: View {
         }
         .contentShape(Rectangle())
         .onLongPressGesture { showDetail.toggle() }
+        .overlay(alignment: .topTrailing) {
+            SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
+                .padding(8)
+        }
     }
 
     @ViewBuilder private var outline: some View {
@@ -123,6 +140,8 @@ struct Wave: View {
 
 struct ViewerView: View {
     @ObservedObject var video: VideoSink
+    @Binding var isSettingsOpen: Bool
+    @Binding var settingsButton: CGRect
     @AppStorage("fillScreen") private var fillScreen = false
     @State private var showControls = true
     @State private var touches = 0
@@ -156,6 +175,7 @@ struct ViewerView: View {
                                 .frame(width: 48, height: 48)
                         }
                         .accessibilityLabel(fillScreen ? "Fit video" : "Fill screen")
+                        SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 18)
@@ -169,8 +189,9 @@ struct ViewerView: View {
         .animation(.easeInOut(duration: 0.25), value: showControls)
         .onAppear { applyFill() }
         .onChange(of: fillScreen) { applyFill() }
+        .onChange(of: isSettingsOpen) { touches += 1 }
         .task(id: touches) {
-            guard showControls else { return }
+            guard showControls, !isSettingsOpen else { return }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             if !Task.isCancelled, !UIAccessibility.isVoiceOverRunning { showControls = false }
         }
