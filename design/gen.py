@@ -1,6 +1,5 @@
-"""Draws the iFlyView outline and writes the icon and in-app glyph."""
-import os, cairosvg
-from PIL import Image
+"""Draws the iFlyView outline and writes the app icon's layer and the in-app glyph."""
+from math import hypot
 from shapely.geometry import Polygon, LineString
 from shapely.affinity import scale
 from shapely.ops import unary_union
@@ -17,8 +16,14 @@ x0,y0,x1,y1=u.bounds;dx,dy=512-(x0+x1)/2,512-(y0+y1)/2
 pts=[(x+dx,y+dy) for x,y in u.simplify(.15).exterior.coords[:-1]]
 d='M'+' L'.join(f'{x:.1f} {y:.1f}' for x,y in pts)+' Z'
 path=lambda w:f'<path d="{d}" fill="none" stroke="#fff" stroke-width="{w}" stroke-linejoin="round"/>'
-open('icon.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><rect width="1024" height="1024" fill="#000"/>{path(26)}</svg>\n')
+def edge(r):   # the outline moved out (r > 0) or in (r < 0)
+    out=[]
+    for i,(x,y) in enumerate(pts):
+        (ax,ay),(bx,by)=pts[i-1],pts[(i+1)%len(pts)]
+        n=hypot(bx-ax,by-ay);out.append((x+side*r*(by-ay)/n,y-side*r*(bx-ax)/n))
+    return 'M'+' L'.join(f'{x:.2f} {y:.2f}' for x,y in out)+' Z'
+side=1 if sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(pts,pts[1:]+pts[:1]))>0 else -1
+# Icon Composer leaves seams in strokes, so the icon gets a filled ring
+open('../iFlyView/AppIcon.icon/Assets/Outline.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><path fill-rule="evenodd" d="{edge(13)} {edge(-13)}"/></svg>\n')
 w,h=x1-x0+30,y1-y0+30
 open('glyph.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="{240*h/w:.1f}" viewBox="{512-w/2:.1f} {512-h/2:.1f} {w:.1f} {h:.1f}">{path(12)}</svg>\n')
-cairosvg.svg2png(url='icon.svg',write_to='/tmp/i.png',output_width=1024)
-Image.open('/tmp/i.png').convert('RGB').save('icon-1024.png')

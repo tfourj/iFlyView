@@ -20,7 +20,8 @@ to `AVSampleBufferDisplayLayer`.
 - `Protocol.swift`: packets and video frames
 - `VideoSink.swift`, `Recorder.swift`: playback and recording
 
-The app icon and the outline on the home screen are drawn by `design/gen.py`.
+The app icon is `iFlyView/AppIcon.icon`; open it in Icon Composer to edit it. Its outline and the one on the home
+screen are drawn by `design/gen.py`.
 
 ## Troubleshooting
 
