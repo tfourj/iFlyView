@@ -72,4 +72,5 @@ Long-press the home screen to see the link status. Settings > About > Save Logs 
 | Session open, registering | Plug the cable in again. If it stays there, the goggles' firmware may expect a newer app version than the one in `Protocol.swift` |
 | The goggles' Wi-Fi is off | Turn on sharing the live view to a mobile device in the goggles' menu |
 | Looking for goggles on Wi-Fi | Check that the phone is on the goggles' Wi-Fi and that Local Network is on for iFlyView in iOS Settings |
+| Poor or uneven Wi-Fi video | The goggles lower the quality on a weak link. Move closer to them. Saved logs show Mbps and lost packets every 10 seconds |
 | Registered, no video yet | Check that an air unit is linked and the goggles show a picture |
