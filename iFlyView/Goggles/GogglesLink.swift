@@ -16,6 +16,25 @@ enum LinkSource: String, CaseIterable, Identifiable {
     var title: String { self == .usb ? "USB" : "Wi-Fi" }
 }
 
+/// The accessory protocol to use over USB. Apart from automatic, these are the ones DJI Fly declares, in the order to
+/// try them. The Goggles 3 use the first. iOS only shows accessories whose protocols are also in Info.plist.
+enum UsbProtocol: String, CaseIterable, Identifiable {
+    case automatic, logiclink, common, video, `protocol`, fly
+
+    static let key = "usbProtocol"
+    static var current: UsbProtocol {
+        UserDefaults.standard.string(forKey: key).flatMap(UsbProtocol.init) ?? .automatic
+    }
+
+    var id: Self { self }
+    var title: String { self == .automatic ? "Automatic" : rawValue }
+    /// The full names to look for.
+    var names: [String] {
+        let choices = self == .automatic ? Self.allCases.filter { $0 != .automatic } : [self]
+        return choices.map { "com.dji.\($0.rawValue)" }
+    }
+}
+
 /// One session with the goggles. Reports from any thread.
 protocol LinkWorker: AnyObject {
     var onState: (LinkState, String) -> Void { get set }
@@ -27,10 +46,6 @@ protocol LinkWorker: AnyObject {
 /// Finds the goggles and keeps one session open while the app is active.
 /// Call everything here from the main thread.
 final class GogglesLink: ObservableObject {
-    /// The names DJI Fly declares, in the order to try them. The Goggles 3 use the first.
-    /// iOS only shows accessories whose names are also in Info.plist.
-    private static let protocolNames = ["logiclink", "common", "video", "protocol", "fly"].map { "com.dji.\($0)" }
-
     @Published private(set) var state = LinkState.disconnected {
         didSet { if state != oldValue { video.linkChanged(to: state) } }
     }
@@ -40,6 +55,7 @@ final class GogglesLink: ObservableObject {
     let video: VideoSink
     private var worker: LinkWorker?
     private var source = LinkSource.current
+    private var usbProtocol = UsbProtocol.current
     private var observers: [NSObjectProtocol] = []
     private var isActive = false
     /// How many names the connected goggles stayed silent on.
@@ -104,6 +120,17 @@ final class GogglesLink: ObservableObject {
         connect()
     }
 
+    /// Call when the USB protocol in Settings changes.
+    func usbProtocolChanged() {
+        guard usbProtocol != .current else { return }
+        usbProtocol = .current
+        silentAttempts = 0
+        AppLog.write("USB protocol: \(usbProtocol.title)")
+        guard source == .usb else { return }
+        disconnect("No accessory")
+        connect()
+    }
+
     /// Looks for the goggles on Wi-Fi at once. Call when the phone has joined their network, or to try again.
     func retryWifi() {
         guard source == .wifi, state == .disconnected else { return }
@@ -116,6 +143,7 @@ final class GogglesLink: ObservableObject {
         if findGoggles() != nil { connect(); return }
         silentAttempts = 0
         disconnect("No accessory")
+        connect()      // says so if one is there without the chosen protocol
     }
 
     private func disconnect(_ reason: String) {
@@ -128,9 +156,10 @@ final class GogglesLink: ObservableObject {
     /// The accessory with the best name, and all of its names that are worth trying.
     private func findGoggles() -> (accessory: EAAccessory, names: [String])? {
         let accessories = EAAccessoryManager.shared().connectedAccessories
-        for name in Self.protocolNames {
+        let wanted = usbProtocol.names
+        for name in wanted {
             if let accessory = accessories.first(where: { $0.protocolStrings.contains(name) }) {
-                return (accessory, Self.protocolNames.filter(accessory.protocolStrings.contains))
+                return (accessory, wanted.filter(accessory.protocolStrings.contains))
             }
         }
         return nil
@@ -173,7 +202,10 @@ final class GogglesLink: ObservableObject {
             return run(WifiWorker(video: video))
         }
         logAccessories()
-        guard let (accessory, names) = findGoggles() else { set(.disconnected, "No accessory"); return }
+        guard let (accessory, names) = findGoggles() else {
+            let isOther = !EAAccessoryManager.shared().connectedAccessories.isEmpty
+            return set(.disconnected, isOther ? "Accessory without \(usbProtocol.title)" : "No accessory")
+        }
         let name = names[silentAttempts % names.count]
         set(.connecting, "Found \(accessory.name)")
         AppLog.write("Using \(name)")
