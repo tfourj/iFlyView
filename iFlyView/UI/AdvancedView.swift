@@ -26,7 +26,7 @@ struct AdvancedView: View {
                     ForEach(LinkSource.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                if source == .wifi { note("Experimental. Join the goggles' Wi-Fi in iOS Settings first") }
+                if source == .wifi { note("Experimental. Uses Bluetooth to find the goggles and join their Wi-Fi") }
             }
 
             VStack(alignment: .leading, spacing: 8) {

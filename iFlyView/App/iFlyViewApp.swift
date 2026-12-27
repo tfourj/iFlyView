@@ -4,6 +4,7 @@ import SwiftUI
 struct iFlyViewApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var link = GogglesLink(video: VideoSink())
+    @StateObject private var helper = ConnectHelper()
     @Environment(\.scenePhase) private var phase
     @State private var wasInBackground = false
 
@@ -13,7 +14,7 @@ struct iFlyViewApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(link: link, video: link.video)
+            ContentView(link: link, video: link.video, helper: helper)
                 .preferredColorScheme(.dark)
         }
         .onChange(of: phase) { _, newPhase in
