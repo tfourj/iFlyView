@@ -8,6 +8,8 @@ The goggles take up the phone's only port, so turn on Connect via Network in Xco
 
 If you re-sign the app, keep `UISupportedExternalAccessoryProtocols` in Info.plist. Without it iOS hides the goggles.
 
+The version and build number are set in `Version.xcconfig`.
+
 ## How it works
 
 The goggles show up as an External Accessory with the protocol `com.dji.logiclink`. The app registers the way DJI Fly

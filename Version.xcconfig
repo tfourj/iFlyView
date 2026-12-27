@@ -1,0 +1,4 @@
+// APP_FINAL controls the version label in About: true omits the build number.
+APP_VERSION = 0.1.0
+APP_BUILD = 1
+APP_FINAL = false
