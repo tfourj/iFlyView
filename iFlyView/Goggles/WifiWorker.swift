@@ -12,11 +12,6 @@ final class WifiWorker: LinkWorker {
     private static let host = NWEndpoint.Host("192.168.2.1")
     #endif
     private static let port = NWEndpoint.Port(9003)
-    /// Packets the goggles may have unconfirmed, 256 at most. They lower the video quality while more than about half
-    /// of it is in use, and only raise it again after 2 seconds below 15%.
-    private static let window: UInt16 = 200
-    /// Confirm at least every this many video packets.
-    private static let packetsPerAck = 8
     /// The goggles drop a session after 4 seconds of silence.
     private static let timeout = 4.0
     private static let searching = "Looking for goggles on Wi-Fi"
@@ -27,8 +22,9 @@ final class WifiWorker: LinkWorker {
     private var timer: DispatchSourceTimer?
     private var hasEnded = false
 
-    private let session = UInt16.random(in: 1...UInt16.max)
-    private let baseSequence = UInt16.random(in: 0...UInt16.max) & 0xFFF8
+    private var settings = WifiSettings.current
+    private var session = UInt16.random(in: 1...UInt16.max)
+    private var baseSequence = UInt16.random(in: 0...UInt16.max) & 0xFFF8
     private var isOpen = false
     private var stream: WifiReceiver
     private var download: WifiReceiver
@@ -38,6 +34,7 @@ final class WifiWorker: LinkWorker {
     private var messageSequence: UInt16 = 0
 
     private var ticks = 0
+    private var openingTick = 0
     private var lastPacket = Date()
     private var lastVideo = Date.distantPast
     private var isLive = false
@@ -54,9 +51,10 @@ final class WifiWorker: LinkWorker {
 
     init(video: VideoSink) {
         self.video = video
-        stream = WifiReceiver(baseSequence: baseSequence, window: Self.window)
+        stream = WifiReceiver(baseSequence: baseSequence, window: UInt16(settings.window))
         download = WifiReceiver(baseSequence: baseSequence, window: 100)
         sender = WifiSender(session: session, baseSequence: baseSequence)
+        stream.patience = Double(settings.patience) / 1000
     }
 
     func start() {
@@ -115,10 +113,12 @@ final class WifiWorker: LinkWorker {
     private func tick() {
         ticks += 1
         stalls.tick(at: Self.now)
+        if ticks % 10 == 0 { updateSettings() }
         guard isOpen else {
-            if ticks % 25 == 1 { send(openPacket) }
+            let tries = ticks - openingTick
+            if tries % 25 == 1 { send(openPacket) }
             // Starts over, because the phone may have joined another network.
-            if ticks == 500 { end(Self.searching) }
+            if tries == 500 { end(Self.searching) }
             return
         }
         let now = Date()
@@ -135,6 +135,30 @@ final class WifiWorker: LinkWorker {
         if ticks % 50 == 0 { report() }
     }
 
+    private func updateSettings() {
+        let new = WifiSettings.current
+        guard new != settings else { return }
+        let needsSession = new.window != settings.window
+        settings = new
+        AppLog.write("Wi-Fi window \(new.window), confirm every \(new.packetsPerAck), wait \(new.patience) ms")
+        if needsSession { reopen() }
+        stream.patience = Double(new.patience) / 1000
+    }
+
+    /// Starts a new session with the goggles. The last picture stays until its video arrives.
+    private func reopen() {
+        session = UInt16.random(in: 1...UInt16.max)
+        baseSequence = UInt16.random(in: 0...UInt16.max) & 0xFFF8
+        isOpen = false
+        openingTick = ticks
+        stream = WifiReceiver(baseSequence: baseSequence, window: UInt16(settings.window))
+        download = WifiReceiver(baseSequence: baseSequence, window: 100)
+        sender = WifiSender(session: session, baseSequence: baseSequence)
+        assembler = WifiFrameAssembler()
+        unconfirmed = 0
+        video.restart()
+    }
+
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
     private func confirm() {
@@ -149,7 +173,9 @@ final class WifiWorker: LinkWorker {
         body.append(word: baseSequence)
         // For video, downloads and control: window, packet buffers, packet size, payload offset, error correction
         // (off) and frame buffers.
-        for (window, buffers) in [(Self.window, Self.window), (100, 400), (20, 100)] as [(UInt16, UInt16)] {
+        // The goggles need at least 100 packet buffers.
+        let window = UInt16(settings.window)
+        for (window, buffers) in [(window, max(window, 100)), (100, 400), (20, 100)] as [(UInt16, UInt16)] {
             for word in [window, buffers, 1472, 20] { body.append(word: word) }
             body += [0, 100, 0]
         }
@@ -192,7 +218,7 @@ final class WifiWorker: LinkWorker {
         if !isOpen {
             isOpen = true
             registration = Registration(openedAt: lastPacket)
-            onState(.connected, "Wi-Fi session open, no video yet")
+            if !isLive { onState(.connected, "Wi-Fi session open, no video yet") }
         }
         switch WifiHeader.Kind(rawValue: header.kind) {
         case .status:
@@ -206,7 +232,7 @@ final class WifiWorker: LinkWorker {
             let units = stream.receive(packet, sequence: header.sequence, status: status)
                 .flatMap { assembler.feed($0) }
             // Right away after a loss or a whole frame. Waiting makes the goggles lower the quality.
-            if stream.lost != lost || !units.isEmpty || unconfirmed >= Self.packetsPerAck { confirm() }
+            if stream.lost != lost || !units.isEmpty || unconfirmed >= settings.packetsPerAck { confirm() }
             stalls.packet(isVideo: true, isMissing: stream.isWaiting, at: Self.now)
             units.forEach(handleVideo)
         case .download:

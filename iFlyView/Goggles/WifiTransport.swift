@@ -54,10 +54,10 @@ struct WindowStatus {
 /// Puts one stream from the goggles back in order and asks again for what is missing.
 struct WifiReceiver {
     private static let mask: UInt16 = 0x1FFF
+    private let window: UInt16
     /// Status packets can overtake packets that are still on their way. What they say counts after this many seconds
     /// without a packet.
-    private static let patience = 0.03
-    private let window: UInt16
+    var patience = 0.03
     private var delivered: UInt16
     private var newest: UInt16
     /// Packet number and how many times it is known to have been lost.
@@ -103,7 +103,7 @@ struct WifiReceiver {
         // A long silence says nothing about the packets, so it counts as one status interval.
         quiet += min(now - lastStatus, 0.01)
         lastStatus = now
-        if quiet >= Self.patience { update(status) }
+        if quiet >= patience { update(status) }
     }
 
     private mutating func update(_ status: WindowStatus) {

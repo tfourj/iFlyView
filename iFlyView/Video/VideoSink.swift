@@ -65,6 +65,11 @@ final class VideoSink: ObservableObject {
         }
     }
 
+    /// Call when the stream breaks off and goes on later. The last picture stays.
+    func restart() {
+        queue.async { self.needsKeyframe = true }
+    }
+
     // Recording saves the goggles' own H.264 stream without re-encoding.
 
     func startRecording() {

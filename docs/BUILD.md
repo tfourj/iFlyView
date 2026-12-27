@@ -31,6 +31,7 @@ In `iFlyView/`:
 - `Goggles/`: the USB and Wi-Fi connections
   - `GogglesLink.swift`: accessory session and registration
   - `WifiWorker.swift`, `WifiTransport.swift`: Wi-Fi session and its packets
+  - `WifiSettings.swift`: the Wi-Fi tuning options
   - `ConnectHelper.swift`, `Pairing.swift`: finds goggles over Bluetooth, gets their Wi-Fi password and joins
   - `StallMonitor.swift`: finds out why Wi-Fi video paused
   - `Protocol.swift`: packets and video frames
