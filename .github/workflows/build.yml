@@ -3,6 +3,9 @@ name: Build IPA (Unsigned)
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    types: [closed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -10,22 +13,34 @@ permissions:
 
 jobs:
   build:
-    runs-on: xcode-27
-    timeout-minutes: 30
+    # Closed pull requests only build if they were merged.
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
 
     steps:
       # With all tags, so the build knows whether its commit is a release.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Select Xcode
-        run: |
-          sudo xcode-select -s /Applications/Xcode_27.3.app
-          xcodebuild -version
-
+      # Runs Xcode on Linux. Follows main to get fixes.
       - name: Build IPA
-        run: scripts/build_ipa.sh
+        id: xcode
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@main
+        with:
+          enable-network: "false"
+          command: |
+            git config --global --add safe.directory /work/workspace
+            scripts/build_ipa.sh
+
+      - name: Unmount workspace
+        if: always() && steps.xcode.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.xcode.outputs.cleanup }}
+        run: bash "$CLEANUP"
 
       - uses: actions/upload-artifact@v4
         with:
