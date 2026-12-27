@@ -6,6 +6,10 @@ struct iFlyViewApp: App {
     @StateObject private var link = GogglesLink(video: VideoSink())
     @Environment(\.scenePhase) private var phase
 
+    init() {
+        AppLog.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView(link: link, video: link.video)

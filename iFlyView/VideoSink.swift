@@ -41,6 +41,7 @@ final class VideoSink: ObservableObject {
     func startRecording() {
         guard recordingSince == nil else { return }
         recordingSince = Date()
+        AppLog.write("Recording started")
         queue.async { self.recorder = Recorder() }
     }
 
@@ -59,6 +60,7 @@ final class VideoSink: ObservableObject {
             let recorder = self.recorder
             self.recorder = nil
             let finish: (String) -> Void = { text in
+                AppLog.write("Recording: \(text)")
                 DispatchQueue.main.async {
                     self.notice = text
                     endTask()
@@ -92,6 +94,7 @@ final class VideoSink: ObservableObject {
         guard !avcc.isEmpty, let format else { return }
 
         if renderer.status == .failed || renderer.requiresFlushToResumeDecoding {
+            if !needsKeyframe { AppLog.write("Decoder reset: \(renderer.error?.localizedDescription ?? "flush needed")") }
             renderer.flush()
             needsKeyframe = true
         }
@@ -115,7 +118,9 @@ final class VideoSink: ObservableObject {
                     nalUnitHeaderLength: 4, formatDescriptionOut: &desc)
             }
         }
-        guard result == noErr, let desc else { return }
+        guard result == noErr, let desc else { return AppLog.write("Bad video format: \(result)") }
+        let size = CMVideoFormatDescriptionGetDimensions(desc)
+        AppLog.write("Video \(size.width)x\(size.height)")
         format = desc
         parameterSets = [sps, pps]
         needsKeyframe = true

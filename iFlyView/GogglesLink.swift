@@ -1,7 +1,6 @@
 import Combine
 import ExternalAccessory
 import Foundation
-import os
 
 enum LinkState { case disconnected, connecting, connected, live }
 
@@ -18,7 +17,6 @@ final class GogglesLink: ObservableObject {
     private var worker: SessionWorker?
     private var observers: [NSObjectProtocol] = []
     private var isActive = false
-    private let log = Logger(subsystem: "iFlyView", category: "link")
 
     init(video: VideoSink) {
         self.video = video
@@ -32,11 +30,13 @@ final class GogglesLink: ObservableObject {
     }
 
     func resume() {
+        if !isActive { AppLog.write("App active") }
         isActive = true
         connect()
     }
 
     func suspend() {
+        AppLog.write("App in background")
         isActive = false
         video.stopRecording()
         worker?.cancel()
@@ -58,7 +58,9 @@ final class GogglesLink: ObservableObject {
     }
 
     private func set(_ newState: LinkState, _ text: String) {
-        log.info("\(text, privacy: .public)")
+        // The counts below the first line change every second, so they are logged separately.
+        let title = text.prefix { $0 != "\n" }
+        if title != detail.prefix(while: { $0 != "\n" }) { AppLog.write(String(title)) }
         detail = text
         if state != newState { state = newState }
     }
@@ -67,6 +69,8 @@ final class GogglesLink: ObservableObject {
         guard isActive, worker == nil else { return }
         guard let accessory = findGoggles() else { set(.disconnected, "No accessory"); return }
         set(.connecting, "Found \(accessory.name)")
+        AppLog.write("Model \(accessory.modelNumber), firmware \(accessory.firmwareRevision), "
+            + "protocols \(accessory.protocolStrings.joined(separator: ", "))")
         video.reset()
 
         let w = SessionWorker(accessory: accessory, video: video)
@@ -116,7 +120,9 @@ final class SessionWorker: Thread, StreamDelegate {
     private var registration = Registration(openedAt: Date())
     private var stats = LinkStats()
     private var lastReport = Date.distantPast
-    private let log = Logger(subsystem: "iFlyView", category: "session")
+    private var reports = 0
+    private var liveFrames = 0
+    private var lastLiveReport = Date.distantPast
     private var isLive = false
     private var lastVideo = Date.distantPast
     private var ended = false
@@ -206,7 +212,16 @@ final class SessionWorker: Thread, StreamDelegate {
         lastVideo = Date()
         if !isLive {
             isLive = true
+            liveFrames = 0
+            lastLiveReport = lastVideo
             onState(.live, "Live")
+        }
+        liveFrames += 1
+        let elapsed = lastVideo.timeIntervalSince(lastLiveReport)
+        if elapsed >= 30 {
+            AppLog.write("Live, \(liveFrames) frames in \(Int(elapsed)) s, skipped \(tunnel.skippedBytes)")
+            liveFrames = 0
+            lastLiveReport = lastVideo
         }
     }
 
@@ -234,8 +249,7 @@ final class SessionWorker: Thread, StreamDelegate {
         let kind = String(format: "%02x -> %02x  %02x/%02x %@", frame.src, frame.dst, frame.cmdSet, frame.cmdId,
                           frame.isResponse ? "response" : "request")
         guard stats.kinds.insert(kind).inserted else { return }
-        let bytes = frame.payload.prefix(24).map { String(format: "%02x", $0) }.joined(separator: " ")
-        log.info("\(kind, privacy: .public)  \(bytes, privacy: .public)")
+        AppLog.write("\(kind)  \(AppLog.hex(frame.payload.prefix(24)))")
     }
 
     /// While there is no video, shows once a second what has arrived.
@@ -247,6 +261,8 @@ final class SessionWorker: Thread, StreamDelegate {
             identity \(stats.identityRequests), heartbeat \(stats.heartbeats)
             control \(stats.controlFrames), video \(stats.videoPackets), skipped \(tunnel.skippedBytes)
             """
+        if reports % 10 == 0 { AppLog.write(counts.replacingOccurrences(of: "\n", with: ", ")) }
+        reports += 1
         if registration.isAccepted {
             onState(.connected, "Registered, no video yet\n\(counts)")
         } else {
