@@ -7,17 +7,7 @@ struct AboutView: View {
 
     private static let repository = URL(string: "https://github.com/tfourj/iFlyView")!
 
-    private static let version: String = {
-        let info = Bundle.main.infoDictionary ?? [:]
-        var version = info["CFBundleShortVersionString"] as? String ?? "?"
-        var build = info["CFBundleVersion"] as? String ?? "?"
-        if version.hasPrefix("100.") {      // TestFlight builds
-            version = info["DISPLAY_VERSION"] as? String ?? version
-            build = info["DISPLAY_BUILD"] as? String ?? build
-        }
-        let isFinal = (info["APP_FINAL"] as? String)?.lowercased() == "true"
-        return isFinal ? "v\(version)" : "v\(version) (\(build))"
-    }()
+    @State private var logsRow = CGRect.zero
 
     var body: some View {
         VStack(spacing: 18) {
@@ -31,7 +21,7 @@ struct AboutView: View {
 
             VStack(spacing: 3) {
                 Text("iFlyView").font(.title3.weight(.semibold))
-                Text(Self.version)
+                Text(AppVersion.display)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -46,19 +36,11 @@ struct AboutView: View {
                 .padding(.vertical, 13)
                 .accessibilityElement(children: .combine)
 
-                Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
-
-                Link(destination: Self.repository) {
-                    HStack {
-                        Text("GitHub")
-                        Spacer()
-                        Image(systemName: "arrow.up.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 13)
-                    .contentShape(Rectangle())
-                }
+                divider
+                Link(destination: Self.repository) { row("GitHub", symbol: "arrow.up.right") }
+                divider
+                Button { shareLogs() } label: { row("Save Logs", symbol: "square.and.arrow.up") }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { logsRow = $0 }
             }
             .padding(.horizontal, 14)
             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -66,6 +48,32 @@ struct AboutView: View {
         .foregroundStyle(.white)
         .buttonStyle(.plain)
         .padding(18)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+    }
+
+    private func row(_ title: String, symbol: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+    }
+
+    private func shareLogs() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let root = scenes.first?.keyWindow?.rootViewController, root.presentedViewController == nil,
+              let file = try? AppLog.export() else { return }
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = root.view     // needed on iPad
+        sheet.popoverPresentationController?.sourceRect = logsRow
+        root.present(sheet, animated: true)
     }
 
     private var icon: some View {

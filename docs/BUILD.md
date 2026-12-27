@@ -20,13 +20,14 @@ to `AVSampleBufferDisplayLayer`.
 - `GogglesLink.swift`: accessory session and registration
 - `Protocol.swift`: packets and video frames
 - `VideoSink.swift`, `Recorder.swift`: playback and recording
+- `AppLog.swift`: the log file shared from About
 
 The app icon is `iFlyView/AppIcon.icon`; open it in Icon Composer to edit it. Its outline and the one on the home
 screen are drawn by `design/gen.py`.
 
 ## Troubleshooting
 
-Long-press the home screen to see the link status.
+Long-press the home screen to see the link status. Settings > About > Save Logs shares a text file with more detail.
 
 | Status | Try |
 |---|---|
