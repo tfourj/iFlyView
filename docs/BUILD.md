@@ -20,13 +20,14 @@ to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen
 - `GogglesLink.swift`: accessory session and registration
 - `Protocol.swift`: packets and video frames
 - `VideoSink.swift`, `Recorder.swift`: playback and recording
+- `VideoView.swift`, `GogglesOutline.swift`: video layer and how it grows out of the goggles outline
 - `FrameDecoder.swift`, `VideoSettings.swift`: VideoToolbox decoder and the Advanced options
 - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
 - `VideoStats.swift`, `StatsOverlay.swift`: Stats for Nerds
 - `AppLog.swift`: the log file shared from About
 
-The app icon is `iFlyView/AppIcon.icon`; open it in Icon Composer to edit it. Its outline and the one on the home
-screen are drawn by `design/gen.py`.
+The app icon is `iFlyView/AppIcon.icon`; open it in Icon Composer to edit it. Its outline, the one on the home
+screen and `GogglesOutline.swift` are written by `design/gen.py`.
 
 ## Troubleshooting
 

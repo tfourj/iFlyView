@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 
 struct ContentView: View {
@@ -9,25 +8,32 @@ struct ContentView: View {
     @State private var isStarting = true
     @State private var isOutlineShown = false
     @State private var outlineAngle = 0.0
+    @State private var outlineFrame = CGRect.zero
+    @State private var revealStep = Reveal.hidden
+    @AppStorage("fillScreen") private var fillScreen = false
     @State private var isSettingsOpen = false
     @State private var settingsButton = CGRect.zero
 
     /// The splash is the home screen as it looks when not connected, whatever the link is doing.
     private var state: LinkState { isStarting ? .disconnected : link.state }
+    private var reveal: Reveal { state == .live ? revealStep : .hidden }
+    private var canReveal: Bool { state == .live && video.pictureSize != nil }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VideoView(layer: video.layer)
+            VideoView(layer: video.layer, reveal: reveal, outline: outlineFrame,
+                      pictureSize: video.pictureSize ?? .zero, isFilling: fillScreen)
                 .ignoresSafeArea()
-                .opacity(state == .live ? 1 : 0)
-            if state == .live {
+                .opacity(reveal == .hidden ? 0 : 1)
+            if reveal == .full {
                 ViewerView(video: video, pip: video.pip, isSettingsOpen: $isSettingsOpen,
                            settingsButton: $settingsButton)
                     .transition(.opacity)
             } else {
                 HomeView(state: state, detail: link.detail, isStarting: isStarting,
                          isOutlineShown: isOutlineShown, outlineAngle: outlineAngle,
+                         reveal: reveal, outlineFrame: $outlineFrame,
                          isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
                     .transition(.opacity)
             }
@@ -45,6 +51,10 @@ struct ContentView: View {
         .persistentSystemOverlays(.hidden)
         .task {
             if isStarting { await showSplash() }
+        }
+        .onChange(of: state) { if state != .live { revealStep = .hidden } }
+        .task(id: canReveal) {
+            if canReveal { await showVideo() }
         }
         .task(id: video.notice) {
             guard video.notice != nil else { return }
@@ -66,6 +76,22 @@ struct ContentView: View {
         }
         withAnimation(.smooth(duration: 0.6)) { isStarting = false }
     }
+
+    /// Shows the video inside the outline, then lets it grow to fill the screen.
+    private func showVideo() async {
+        guard !reduceMotion, !video.pip.isActive, UIApplication.shared.applicationState != .background else {
+            withAnimation(.easeInOut(duration: 0.35)) { revealStep = .full }
+            return
+        }
+        do {
+            try await Task.sleep(for: .seconds(0.4))    // the outline settles after connecting
+            withAnimation(.easeOut(duration: 0.4)) { revealStep = .inside }
+            try await Task.sleep(for: .seconds(0.9))
+            revealStep = .zooming
+            try await Task.sleep(for: .seconds(VideoView.zoomDuration))
+            withAnimation(.easeInOut(duration: 0.25)) { revealStep = .full }
+        } catch {}    // the video stopped
+    }
 }
 
 // MARK: - Home
@@ -76,6 +102,8 @@ struct HomeView: View {
     let isStarting: Bool
     let isOutlineShown: Bool
     let outlineAngle: Double
+    let reveal: Reveal
+    @Binding var outlineFrame: CGRect
     @Binding var isSettingsOpen: Bool
     @Binding var settingsButton: CGRect
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -133,8 +161,16 @@ struct HomeView: View {
 
     private var content: some View {
         VStack(spacing: 40) {
-            outline.accessibilityHidden(true).opacity(isOutlineShown ? 1 : 0)
-            if !isStarting { status.transition(.opacity) }
+            outline
+                .accessibilityHidden(true)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { outlineFrame = $0 }
+                .opacity(isOutlineShown && reveal != .zooming ? 1 : 0)    // VideoView draws it while it grows
+            if !isStarting {
+                status
+                    .opacity(reveal == .zooming ? 0 : 1)
+                    .animation(.easeOut(duration: 0.25), value: reveal)
+                    .transition(.opacity)
+            }
         }
     }
 
@@ -148,6 +184,7 @@ struct HomeView: View {
                 Text("Waiting for Video")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .opacity(reveal == .hidden ? 1 : 0)
             }
         }
         .accessibilityElement(children: .combine)
@@ -289,18 +326,12 @@ struct ViewerView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: showControls)
-        .onAppear { applyFill() }
-        .onChange(of: fillScreen) { applyFill() }
         .onChange(of: isSettingsOpen) { touches += 1 }
         .task(id: touches) {
             guard showControls, !isSettingsOpen else { return }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             if !Task.isCancelled, !UIAccessibility.isVoiceOverRunning { showControls = false }
         }
-    }
-
-    private func applyFill() {
-        video.layer.videoGravity = fillScreen ? .resizeAspectFill : .resizeAspect
     }
 }
 
@@ -354,30 +385,4 @@ struct Toast: View {
             .padding(.top, 16)
             .transition(.opacity)
     }
-}
-
-// MARK: - Video layer
-
-struct VideoView: UIViewRepresentable {
-    let layer: AVSampleBufferDisplayLayer
-
-    final class Host: UIView {
-        var video: AVSampleBufferDisplayLayer?
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            video?.frame = bounds
-            CATransaction.commit()
-        }
-    }
-
-    func makeUIView(context: Context) -> Host {
-        let view = Host()
-        view.video = layer
-        view.layer.addSublayer(layer)
-        return view
-    }
-
-    func updateUIView(_ view: Host, context: Context) {}
 }
