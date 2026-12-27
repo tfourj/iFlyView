@@ -4,7 +4,11 @@ import Combine
 /// Shows the video in a floating window, started from its button or by leaving the app during live video.
 /// Use from the main thread.
 final class PictureInPicture: NSObject, ObservableObject {
+    #if MOCKUP
+    static let isSupported = true    // the simulator can't, but the button belongs in the picture
+    #else
     static let isSupported = AVPictureInPictureController.isPictureInPictureSupported()
+    #endif
 
     @Published private(set) var isActive = false
     @Published private(set) var isPossible = false
@@ -17,6 +21,10 @@ final class PictureInPicture: NSObject, ObservableObject {
 
     init(layer: AVSampleBufferDisplayLayer) {
         super.init()
+        #if MOCKUP
+        isPossible = true
+        return
+        #else
         guard Self.isSupported else { return }
         let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: layer, playbackDelegate: self)
         let controller = AVPictureInPictureController(contentSource: source)
@@ -26,6 +34,7 @@ final class PictureInPicture: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.isPossible = $0 }
         self.controller = controller
+        #endif
     }
 
     /// Lets the window open by itself when the app is left. Only wanted during live video.

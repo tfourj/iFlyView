@@ -25,6 +25,7 @@ to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen
 - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
 - `VideoStats.swift`, `StatsOverlay.swift`: Stats for Nerds
 - `AppLog.swift`: the log file shared from About
+- `MockFeed.swift`: drawn video in place of the goggles, only in mockup builds
 
 The app icon is `iFlyView/AppIcon.icon`; open it in Icon Composer to edit it. Its outline, the one on the home
 screen and `GogglesOutline.swift` are written by `design/gen.py`.
