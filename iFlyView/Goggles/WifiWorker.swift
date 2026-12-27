@@ -12,7 +12,11 @@ final class WifiWorker: LinkWorker {
     private static let host = NWEndpoint.Host("192.168.2.1")
     #endif
     private static let port = NWEndpoint.Port(9003)
-    private static let window: UInt16 = 100
+    /// Packets the goggles may have unconfirmed, 256 at most. They lower the video quality while more than about half
+    /// of it is in use, and only raise it again after 2 seconds below 15%.
+    private static let window: UInt16 = 200
+    /// Confirm at least every this many video packets.
+    private static let packetsPerAck = 8
     /// The goggles drop a session after 4 seconds of silence.
     private static let timeout = 4.0
     private static let searching = "Looking for goggles on Wi-Fi"
@@ -41,18 +45,22 @@ final class WifiWorker: LinkWorker {
     private var keyframes = 0
     private var hasLoggedParameters = false
     private var videoPackets = 0
+    private var unconfirmed = 0
+    private var reported = (time: Date(), bytes: 0, frames: 0)
+    private var videoBytes = 0
     private var controlFrames = 0
     private var kinds: Set<String> = []
 
     init(video: VideoSink) {
         self.video = video
         stream = WifiReceiver(baseSequence: baseSequence, window: Self.window)
-        download = WifiReceiver(baseSequence: baseSequence, window: Self.window)
+        download = WifiReceiver(baseSequence: baseSequence, window: 100)
         sender = WifiSender(session: session, baseSequence: baseSequence)
     }
 
     func start() {
         let parameters = NWParameters.udp
+        parameters.serviceClass = .interactiveVideo     // confirmations go ahead of other Wi-Fi traffic
         #if !targetEnvironment(simulator)
         // The goggles' network has no internet, so iOS would otherwise prefer cellular.
         parameters.requiredInterfaceType = .wifi
@@ -114,8 +122,7 @@ final class WifiWorker: LinkWorker {
         let now = Date()
         if now.timeIntervalSince(lastPacket) > Self.timeout { return end("Goggles stopped answering on Wi-Fi") }
 
-        let body = stream.acknowledgement + download.acknowledgement + sender.status + [0, 0]
-        send(WifiHeader.packet(.ack, session: session, body: body))
+        confirm()
         if ticks % 5 == 0 { sender.unanswered.forEach(send) }
 
         if registration.isDue(at: now, isLive: isLive) { register(at: now) }
@@ -126,13 +133,19 @@ final class WifiWorker: LinkWorker {
         if ticks % 50 == 0 { report() }
     }
 
-    /// Opens a session with the values DJI Fly uses.
+    private func confirm() {
+        unconfirmed = 0
+        let body = stream.acknowledgement + download.acknowledgement + sender.status + [0, 0]
+        send(WifiHeader.packet(.ack, session: session, body: body))
+    }
+
+    /// Opens a session with the values DJI Fly uses, except for the larger video window.
     private var openPacket: [UInt8] {
         var body = [UInt8]()
         body.append(word: baseSequence)
         // For video, downloads and control: window, packet buffers, packet size, payload offset, error correction
         // (off) and frame buffers.
-        for (window, buffers) in [(Self.window, 100), (Self.window, 400), (20, 100)] as [(UInt16, UInt16)] {
+        for (window, buffers) in [(Self.window, Self.window), (100, 400), (20, 100)] as [(UInt16, UInt16)] {
             for word in [window, buffers, 1472, 20] { body.append(word: word) }
             body += [0, 100, 0]
         }
@@ -182,9 +195,13 @@ final class WifiWorker: LinkWorker {
         case .video:
             guard let status = WindowStatus(packet, at: 8) else { return }
             videoPackets += 1
-            for next in stream.receive(packet, sequence: header.sequence, status: status) {
-                assembler.feed(next).forEach(handleVideo)
-            }
+            unconfirmed += 1
+            let lost = stream.lost
+            let units = stream.receive(packet, sequence: header.sequence, status: status)
+                .flatMap { assembler.feed($0) }
+            // Right away after a loss or a whole frame. Waiting makes the goggles lower the quality.
+            if stream.lost != lost || !units.isEmpty || unconfirmed >= Self.packetsPerAck { confirm() }
+            units.forEach(handleVideo)
         case .download:
             // Not used, but the goggles expect it to be acknowledged.
             guard let status = WindowStatus(packet, at: 8) else { return }
@@ -219,6 +236,7 @@ final class WifiWorker: LinkWorker {
         video.enqueue(accessUnit: unit)
         lastVideo = Date()
         frames += 1
+        videoBytes += unit.count
         inspect(unit)
         guard !isLive else { return }
         isLive = true
@@ -248,7 +266,13 @@ final class WifiWorker: LinkWorker {
             frames \(frames), keyframes \(keyframes), packets \(videoPackets), gaps \(stream.lost), \
             control \(controlFrames)
             """
-        if ticks % 500 == 0 { AppLog.write("Wi-Fi \(counts)") }
+        if ticks % 500 == 0 {
+            let seconds = Date().timeIntervalSince(reported.time)
+            let megabits = Double(videoBytes - reported.bytes) * 8 / 1_000_000 / seconds
+            let rate = Double(frames - reported.frames) / seconds
+            AppLog.write(String(format: "Wi-Fi %.1f Mbps, %.0f fps, ", megabits, rate) + counts)
+            reported = (Date(), videoBytes, frames)
+        }
         if !isLive { onState(.connected, "Wi-Fi session open, no video yet\n\(counts)") }
     }
 }
