@@ -382,6 +382,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
 
     private func handleVideo(_ payload: [UInt8]) {
         guard let unit = assembler.feed(payload) else { return }
+        // Frames from before registering are left over from an earlier session.
+        guard registration.attempts > 0 else { return }
         video.enqueue(accessUnit: unit)
         if isStalled {
             isStalled = false
