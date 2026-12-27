@@ -12,8 +12,14 @@ Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
 
 <p align="center">
   <img src=".github/assets/not-connected.png" alt="iFlyView with no goggles connected" width="32%">
+  <img src=".github/assets/connect-helper.png" alt="Connect helper with goggles nearby" width="32%">
   <img src=".github/assets/connected.png" alt="iFlyView connected and waiting for video" width="32%">
+</p>
+
+<p align="center">
   <img src=".github/assets/settings.png" alt="iFlyView settings" width="32%">
+  <img src=".github/assets/advanced.png" alt="Wi-Fi Tuning in the advanced settings" width="32%">
+  <img src=".github/assets/stats.png" alt="Live video with Stats for Nerds" width="32%">
 </p>
 
 <p align="center">
