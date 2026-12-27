@@ -3,6 +3,8 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var link: GogglesLink
     @ObservedObject var video: VideoSink
+    @ObservedObject var helper: ConnectHelper
+    @Environment(\.scenePhase) private var phase
     @AppStorage(ScreenOrientation.key) private var orientation = ScreenOrientation.landscape
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isStarting = true
@@ -11,12 +13,16 @@ struct ContentView: View {
     @State private var outlineFrame = CGRect.zero
     @State private var revealStep = Reveal.hidden
     @AppStorage("fillScreen") private var fillScreen = false
+    @AppStorage(LinkSource.key) private var source = LinkSource.usb
     @State private var isSettingsOpen = false
     @State private var settingsButton = CGRect.zero
 
     /// The splash is the home screen as it looks when not connected, whatever the link is doing.
     private var state: LinkState { isStarting ? .disconnected : link.state }
     private var reveal: Reveal { state == .live ? revealStep : .hidden }
+    private var canSearch: Bool {
+        source == .wifi && !isStarting && link.state == .disconnected && phase != .background
+    }
     private var canReveal: Bool { state == .live && video.pictureSize != nil }
 
     var body: some View {
@@ -33,19 +39,32 @@ struct ContentView: View {
             } else {
                 HomeView(state: state, detail: link.detail, isStarting: isStarting,
                          isOutlineShown: isOutlineShown, outlineAngle: outlineAngle,
+                         showsStatus: helper.step == .idle,
                          reveal: reveal, outlineFrame: $outlineFrame,
                          isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
                     .transition(.opacity)
             }
+            if helper.step != .idle {
+                ConnectCard(helper: helper)
+                    .padding(.bottom, 16)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
             if isSettingsOpen {
-                SettingsOverlay(source: settingsButton) { isSettingsOpen = false }
+                SettingsOverlay(source: settingsButton, findGoggles: findGoggles) {
+                    isSettingsOpen = false
+                }
                     .transition(.identity)
             }
             if let notice = video.notice { Toast(text: notice) }
         }
         .animation(.easeInOut(duration: 0.35), value: state)
         .animation(.easeInOut(duration: 0.25), value: video.notice)
+        .animation(.easeInOut(duration: 0.3), value: helper.step == .idle)
+        .onChange(of: canSearch, initial: true) { helper.setSearching(canSearch) }
+        .onChange(of: helper.joins) { link.retryWifi() }
         .onChange(of: orientation) { orientation.apply() }
+        .onChange(of: source) { link.sourceChanged() }
         .onChange(of: link.state) { video.pip.setAutomatic(link.state == .live) }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -60,6 +79,14 @@ struct ContentView: View {
             guard video.notice != nil else { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             if !Task.isCancelled { video.notice = nil }
+        }
+    }
+
+    private var findGoggles: (() -> Void)? {
+        guard canSearch else { return nil }
+        return {
+            link.retryWifi()
+            helper.searchAgain()
         }
     }
 
@@ -102,6 +129,8 @@ struct HomeView: View {
     let isStarting: Bool
     let isOutlineShown: Bool
     let outlineAngle: Double
+    /// Off while the connect card is in its place.
+    let showsStatus: Bool
     let reveal: Reveal
     @Binding var outlineFrame: CGRect
     @Binding var isSettingsOpen: Bool
@@ -167,7 +196,7 @@ struct HomeView: View {
                 .opacity(isOutlineShown && reveal != .zooming ? 1 : 0)    // VideoView draws it while it grows
             if !isStarting {
                 status
-                    .opacity(reveal == .zooming ? 0 : 1)
+                    .opacity(reveal == .zooming || !showsStatus ? 0 : 1)
                     .animation(.easeOut(duration: 0.25), value: reveal)
                     .transition(.opacity)
             }

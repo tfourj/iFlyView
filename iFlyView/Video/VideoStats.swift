@@ -17,6 +17,8 @@ struct VideoStats {
     var keyframeAge: Double?
     var frames = 0
     var dropped: Int?
+    /// Share of Wi-Fi packets that were lost, and that arrived twice, in percent.
+    var packets: (lost: Double, repeated: Double)?
     var errors = 0
     var megabitsHistory: [Double] = []
     var gapHistory: [Double] = []
@@ -57,6 +59,7 @@ struct StatsMeter {
 
     mutating func decoded(in time: Double) { decodeTimes.append(time * 1000) }
     mutating func failed() { stats.errors += 1 }
+    mutating func setPackets(lost: Double, repeated: Double) { stats.packets = (lost, repeated) }
     mutating func setDropped(_ count: Int) { stats.dropped = count }
 
     /// Returns true when a period has ended and the stats are new.

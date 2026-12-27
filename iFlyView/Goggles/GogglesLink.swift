@@ -5,17 +5,39 @@ import UIKit
 
 enum LinkState { case disconnected, connecting, connected, live }
 
+/// How the goggles are reached.
+enum LinkSource: String, CaseIterable, Identifiable {
+    case usb, wifi
+
+    static let key = "linkSource"
+    static var current: LinkSource { UserDefaults.standard.string(forKey: key).flatMap(LinkSource.init) ?? .usb }
+
+    var id: Self { self }
+    var title: String { self == .usb ? "USB" : "Wi-Fi" }
+}
+
+/// One session with the goggles. Reports from any thread.
+protocol LinkWorker: AnyObject {
+    var onState: (LinkState, String) -> Void { get set }
+    var onEnd: () -> Void { get set }
+    func start()
+    func cancel()
+}
+
 /// Finds the goggles and keeps one session open while the app is active.
 /// Call everything here from the main thread.
 final class GogglesLink: ObservableObject {
     static let protocolName = "com.dji.logiclink"
 
-    @Published private(set) var state = LinkState.disconnected
+    @Published private(set) var state = LinkState.disconnected {
+        didSet { if state != oldValue { video.linkChanged(to: state) } }
+    }
     /// Technical status. Hidden in the UI until you long-press the home screen.
     @Published private(set) var detail = "No accessory"
 
     let video: VideoSink
-    private var worker: SessionWorker?
+    private var worker: LinkWorker?
+    private var source = LinkSource.current
     private var observers: [NSObjectProtocol] = []
     private var isActive = false
 
@@ -69,12 +91,33 @@ final class GogglesLink: ObservableObject {
         state = .disconnected
     }
 
+    /// Call when the choice in Settings changes.
+    func sourceChanged() {
+        guard source != .current else { return }
+        source = .current
+        AppLog.write("Connection: \(source.title)")
+        disconnect(source == .usb ? "No accessory" : "Wi-Fi")
+        connect()
+    }
+
+    /// Looks for the goggles on Wi-Fi at once. Call when the phone has joined their network, or to try again.
+    func retryWifi() {
+        guard source == .wifi, state == .disconnected else { return }
+        disconnect("Looking for goggles on Wi-Fi")
+        connect()
+    }
+
     private func accessoriesChanged() {
+        guard source == .usb else { return }
         if findGoggles() != nil { connect(); return }
+        disconnect("No accessory")
+    }
+
+    private func disconnect(_ reason: String) {
         video.stopRecording()
         worker?.cancel()
         worker = nil
-        set(.disconnected, "No accessory")
+        set(.disconnected, reason)
     }
 
     private func findGoggles() -> EAAccessory? {
@@ -106,13 +149,20 @@ final class GogglesLink: ObservableObject {
     #else
     private func connect() {
         guard isActive, worker == nil else { return }
+        if source == .wifi {
+            video.reset(makesKeyframe: true)
+            return run(WifiWorker(video: video))
+        }
         guard let accessory = findGoggles() else { set(.disconnected, "No accessory"); return }
         set(.connecting, "Found \(accessory.name)")
         AppLog.write("Model \(accessory.modelNumber), firmware \(accessory.firmwareRevision), "
             + "protocols \(accessory.protocolStrings.joined(separator: ", "))")
         video.reset()
 
-        let w = SessionWorker(accessory: accessory, video: video)
+        run(SessionWorker(accessory: accessory, video: video))
+    }
+
+    private func run(_ w: LinkWorker) {
         w.onState = { [weak self, weak w] state, text in
             DispatchQueue.main.async {
                 guard let self, let w, self.worker === w else { return }
@@ -124,7 +174,7 @@ final class GogglesLink: ObservableObject {
                 guard let self, let w, self.worker === w else { return }
                 self.worker = nil
                 self.video.stopRecording()
-                // Still plugged in: try again shortly.
+                // Still plugged in, or on Wi-Fi: try again shortly.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.connect() }
             }
         }
@@ -144,7 +194,7 @@ private struct LinkStats {
 }
 
 /// Owns the EASession. All stream work happens on this thread's run loop.
-final class SessionWorker: Thread, StreamDelegate {
+final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     var onState: (LinkState, String) -> Void = { _, _ in }
     var onEnd: () -> Void = {}
 

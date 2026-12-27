@@ -1,9 +1,14 @@
 import SwiftUI
 
-/// Decoder, smoothing and stats, shown inside the settings card.
+/// Wi-Fi tuning, decoder, smoothing and stats, shown inside the settings card.
 struct AdvancedView: View {
     let back: () -> Void
     let close: () -> Void
+    @AppStorage(LinkSource.key) private var source = LinkSource.usb
+    @AppStorage(WifiSettings.windowKey) private var window = WifiSettings().window
+    @AppStorage(WifiSettings.packetsPerAckKey) private var packetsPerAck = WifiSettings().packetsPerAck
+    @AppStorage(WifiSettings.patienceKey) private var patience = WifiSettings().patience
+    @AppStorage(WifiSettings.resendsKey) private var resends = WifiSettings().resends
     @AppStorage(VideoSettings.decoderKey) private var decoder = VideoDecoder.automatic
     @AppStorage(VideoSettings.smoothingKey) private var isSmooth = false
     @AppStorage(VideoSettings.statsKey) private var showsStats = false
@@ -16,6 +21,8 @@ struct AdvancedView: View {
                 CardButton(symbol: "xmark", label: "Close", action: close)
             }
             .overlay { Text("Advanced").font(.title3.weight(.semibold)) }
+
+            if source == .wifi { wifiTuning }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Decoder")
@@ -47,6 +54,69 @@ struct AdvancedView: View {
         .foregroundStyle(.white)
         .buttonStyle(.plain)
         .padding(18)
+    }
+
+    private var tuning: WifiSettings {
+        WifiSettings(window: window, packetsPerAck: packetsPerAck, patience: patience, resends: resends)
+    }
+
+    private var wifiTuning: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Wi-Fi Tuning").foregroundStyle(.secondary)
+                Spacer()
+                if tuning != WifiSettings() {
+                    Button("Reset", action: resetWifi)
+                }
+            }
+            .font(.subheadline)
+            VStack(spacing: 0) {
+                choice("Packet Window", $window, WifiSettings.windows, note: "Reconnects when changed") { "\($0)" }
+                Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+                choice("Confirm Every", $packetsPerAck, WifiSettings.ackSteps) { "\($0) packets" }
+                Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+                Toggle(isOn: $resends) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Resend Lost Packets")
+                        note("Off avoids waiting, but the picture breaks up")
+                    }
+                }
+                .tint(.green)
+                .padding(.vertical, 11)
+                Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+                choice("Wait Before Resend", $patience, WifiSettings.patienceSteps) { "\($0) ms" }
+                    .disabled(!resends)
+                    .opacity(resends ? 1 : 0.4)
+            }
+            .padding(.horizontal, 14)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func resetWifi() {
+        let standard = WifiSettings()
+        window = standard.window
+        packetsPerAck = standard.packetsPerAck
+        patience = standard.patience
+        resends = standard.resends
+    }
+
+    private func choice(_ title: String, _ selection: Binding<Int>, _ values: [Int], note text: String? = nil,
+                        label: @escaping (Int) -> String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let text { note(text) }
+            }
+            Spacer()
+            Picker(title, selection: selection) {
+                ForEach(values, id: \.self) { Text(label($0)).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .tint(.white)
+        }
+        .padding(.vertical, 5)
     }
 
     private func note(_ text: String) -> some View {

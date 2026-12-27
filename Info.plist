@@ -12,6 +12,10 @@
 	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Finds your goggles nearby and gets their Wi-Fi password.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Receives the live view from your goggles over Wi-Fi.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

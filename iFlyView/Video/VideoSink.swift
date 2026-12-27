@@ -21,7 +21,13 @@ final class VideoSink: ObservableObject {
     private var format: CMVideoFormatDescription?
     private var parameterSets: [[UInt8]] = []
     private var needsKeyframe = true
+    /// Set if the stream has no keyframes to wait for.
+    private var makesKeyframe = false
     private var hasPicture = false
+    /// Off from the end of a session to the start of the next, so that late frames don't cover the status.
+    private var isRunning = true
+    /// Shown while there is no video.
+    private var status = "Not Connected"
     private var recorder: Recorder?
     private var settings = VideoSettings.current
     private var settingsObserver: NSObjectProtocol?
@@ -50,16 +56,63 @@ final class VideoSink: ObservableObject {
         queue.async { self.process(accessUnit, arrival: arrival) }
     }
 
-    /// Call when a session starts.
-    func reset() {
+    /// Call when a session starts. `makesKeyframe` starts streams that have no keyframe with a made-up one.
+    func reset(makesKeyframe: Bool = false) {
         queue.async {
+            self.makesKeyframe = makesKeyframe
             self.needsKeyframe = true
             self.meter = StatsMeter()
             self.parameterSets = []
             self.hasPicture = false
+            self.isRunning = true
             DispatchQueue.main.async { self.pictureSize = nil }
-            self.renderer.flush(removingDisplayedImage: true, completionHandler: nil)
+            self.showStatus()
         }
+    }
+
+    /// Replaces the last picture when the goggles are gone. Call from the main thread.
+    func linkChanged(to state: LinkState) {
+        // On the home screen the last picture fades out first.
+        let delay = state == .disconnected && !pip.isActive ? 0.5 : 0
+        queue.async {
+            switch state {
+            case .disconnected:
+                self.status = "Not Connected"
+                self.isRunning = false
+                self.hasPicture = false
+            case .connecting: self.status = "Connecting"
+            case .connected: self.status = "Waiting for Video"
+            case .live: return
+            }
+            self.queue.asyncAfter(deadline: .now() + delay) { self.showStatus() }
+        }
+    }
+
+    private func showStatus() {
+        guard !hasPicture else { return }
+        renderer.flush(removingDisplayedImage: true) { [weak self] in
+            self?.queue.async {
+                guard let self, !self.hasPicture else { return }
+                let size = self.format.map(CMVideoFormatDescriptionGetDimensions)
+                    ?? CMVideoDimensions(width: 1920, height: 1080)
+                let time = CMClockGetTime(CMClockGetHostTimeClock())
+                guard let image = StatusPicture.make(self.status, size: CGSize(width: Int(size.width),
+                                                                               height: Int(size.height))),
+                      let sample = self.makeSample(image, time: time) else { return }
+                Self.set(kCMSampleAttachmentKey_DisplayImmediately, on: sample)
+                self.renderer.enqueue(sample)
+            }
+        }
+    }
+
+    /// For the stats, in percent.
+    func setPackets(lost: Double, repeated: Double) {
+        queue.async { self.meter.setPackets(lost: lost, repeated: repeated) }
+    }
+
+    /// Call when the stream breaks off and goes on later. The last picture stays.
+    func restart() {
+        queue.async { self.needsKeyframe = true }
     }
 
     // Recording saves the goggles' own H.264 stream without re-encoding.
@@ -98,6 +151,7 @@ final class VideoSink: ObservableObject {
     }
 
     private func process(_ unit: [UInt8], arrival: CMTime) {
+        guard isRunning else { return }
         var sps: [UInt8]?, pps: [UInt8]?
         var avcc: [UInt8] = []
         var isKeyframe = false
@@ -109,17 +163,54 @@ final class VideoSink: ObservableObject {
             case 8: pps = Array(nal)
             case 1, 5:
                 if first & 0x1F == 5 { isKeyframe = true }
-                let n = UInt32(nal.count)
-                avcc += [UInt8(n >> 24), UInt8(n >> 16 & 0xFF), UInt8(n >> 8 & 0xFF), UInt8(n & 0xFF)]
-                avcc += nal
+                avcc += lengthPrefixed(nal)
             default: break      // 9 = end-of-frame delimiter
             }
         }
 
         if let sps, let pps, [sps, pps] != parameterSets { updateFormat(sps, pps) }
         guard !avcc.isEmpty, let format else { return }
+        if makesKeyframe, !isKeyframe {
+            if needsKeyframe { insertKeyframe(before: unit, arrival: arrival) }
+            // Only for the file, so that the picture on screen stays as it is.
+            if let recorder, recorder.needsKeyframe { startRecorder(recorder, before: unit, arrival: arrival) }
+        }
+        play(avcc, format, isKeyframe: isKeyframe, size: unit.count, arrival: arrival)
+    }
 
-        if meter.arrived(size: unit.count, isKeyframe: isKeyframe, at: arrival.seconds) { publishStats() }
+    private func insertKeyframe(before unit: [UInt8], arrival: CMTime) {
+        guard let format, let keyframe = makeKeyframe(before: unit) else { return }
+        AppLog.write("Starting without a keyframe")
+        play(keyframe, format, isKeyframe: true, size: keyframe.count, arrival: justBefore(arrival))
+    }
+
+    private func startRecorder(_ recorder: Recorder, before unit: [UInt8], arrival: CMTime) {
+        guard let format, let keyframe = makeKeyframe(before: unit),
+              let sample = makeSample(keyframe, format, true, time: justBefore(arrival)) else { return }
+        AppLog.write("Recording without a keyframe")
+        recorder.append(sample, format: format, isKeyframe: true)
+    }
+
+    /// A gray keyframe. Nil if this frame can't follow one, which is possible about twice a second.
+    private func makeKeyframe(before unit: [UInt8]) -> [UInt8]? {
+        guard parameterSets.count == 2, let picture = StartPicture(sps: parameterSets[0], pps: parameterSets[1]),
+              let slice = splitNALs(unit).first(where: { ($0.first ?? 0) & 0x1F == 1 }), picture.canPrecede(slice)
+        else { return nil }
+        return lengthPrefixed(picture.keyframe()[...])
+    }
+
+    /// Two frames can't share a time.
+    private func justBefore(_ time: CMTime) -> CMTime { CMTimeSubtract(time, CMTime(value: 1, timescale: 1000)) }
+
+    private func lengthPrefixed(_ nal: ArraySlice<UInt8>) -> [UInt8] {
+        let n = UInt32(nal.count)
+        return [UInt8(n >> 24), UInt8(n >> 16 & 0xFF), UInt8(n >> 8 & 0xFF), UInt8(n & 0xFF)] + nal
+    }
+
+    /// Decodes and shows one frame.
+    private func play(_ avcc: [UInt8], _ format: CMVideoFormatDescription, isKeyframe: Bool, size: Int,
+                      arrival: CMTime) {
+        if meter.arrived(size: size, isKeyframe: isKeyframe, at: arrival.seconds) { publishStats() }
         if renderer.status == .failed || renderer.requiresFlushToResumeDecoding {
             if !needsKeyframe { AppLog.write("Decoder reset: \(renderer.error?.localizedDescription ?? "flush needed")") }
             renderer.flush()
@@ -155,7 +246,7 @@ final class VideoSink: ObservableObject {
     private func decode(_ sample: CMSampleBuffer, with decoder: FrameDecoder, showTime: CMTime?) {
         decoder.decode(sample) { [weak self] status, image, seconds in
             self?.queue.async {
-                guard let self, self.decoder === decoder else { return }
+                guard let self, self.decoder === decoder, self.isRunning else { return }
                 guard status == noErr, let image else {
                     self.decodeFailed(status)
                     return

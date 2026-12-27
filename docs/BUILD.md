@@ -1,7 +1,9 @@
 # Building iFlyView
 
 1. Open `iFlyView.xcodeproj` in Xcode 27.3 or later.
-2. Pick your team and bundle ID under Signing & Capabilities. No special entitlement is needed.
+2. Pick your team and bundle ID under Signing & Capabilities. Hotspot Configuration, used to join the
+   goggles' Wi-Fi, needs a paid developer account. Without it, remove `iFlyView.entitlements` from the build settings and
+   the app shows the password to join by hand.
 3. Run it on an iPhone or iPad. The simulator can't connect to the goggles.
 
 The goggles take up the phone's only port, so turn on Connect via Network in Xcode's Devices window if you want logs.
@@ -17,21 +19,33 @@ The goggles show up as an External Accessory with the protocol `com.dji.logiclin
 does and keeps answering the goggles' identity and heartbeat requests. The goggles then send H.264, which goes straight
 to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen in Settings > Advanced.
 
+Over Wi-Fi (experimental) the goggles send the same kind of video from `192.168.2.1`, UDP port 9003, as numbered packets
+that the app acknowledges. This video has no keyframes, which iOS needs to start, so the app makes a gray one and the
+picture fills in within about a second. The goggles give out their Wi-Fi name and password over Bluetooth, once the
+phone is approved. In the simulator the app connects to `127.0.0.1` instead.
+
 In `iFlyView/`:
 
 - `App/`: app start, screen orientation and version
   - `AppLog.swift`: the log file shared from About
-- `Goggles/`: the USB connection
+- `Goggles/`: the USB and Wi-Fi connections
   - `GogglesLink.swift`: accessory session and registration
+  - `WifiWorker.swift`, `WifiTransport.swift`: Wi-Fi session and its packets
+  - `WifiSettings.swift`: the Wi-Fi tuning options
+  - `ConnectHelper.swift`, `Pairing.swift`: finds goggles over Bluetooth, gets their Wi-Fi password and joins
+  - `StallMonitor.swift`: finds out why Wi-Fi video paused
   - `Protocol.swift`: packets and video frames
   - `MockFeed.swift`: drawn video in place of the goggles, only in mockup builds
 - `Video/`: what happens to the stream
   - `VideoSink.swift`, `Recorder.swift`: playback and recording
   - `FrameDecoder.swift`, `VideoSettings.swift`: VideoToolbox decoder and the Advanced options
+  - `StartPicture.swift`: made-up keyframe for Wi-Fi video
+  - `StatusPicture.swift`: Not Connected as a video frame, for Picture in Picture
   - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
   - `VideoStats.swift`: numbers for Stats for Nerds
 - `UI/`: home screen, viewer and settings
   - `VideoView.swift`, `GogglesOutline.swift`: video layer and how it grows out of the goggles outline
+  - `ConnectCard.swift`: steps of the connect helper
   - `StatsOverlay.swift`: Stats for Nerds
 - `Resources/`: app icon, assets and privacy manifest
 
@@ -44,6 +58,13 @@ screen and `GogglesOutline.swift` are written by `design/gen.py`.
 design/mockup.sh .github/assets/demo.gif demo.mp4
 ```
 
+## Testing Wi-Fi
+
+1. Turn on the goggles and close DJI Fly.
+2. In iFlyView, choose Settings > Connection > Wi-Fi and allow Bluetooth and the local network.
+3. Tap Connect when the goggles show up, and hold their power button for 2 seconds. They only ask once per phone.
+4. To tune the connection, turn on Stats for Nerds and change Wi-Fi Tuning in Settings > Advanced while watching.
+
 ## Troubleshooting
 
 Long-press the home screen to see the link status. Settings > About > Save Logs shares a text file with more detail.
@@ -53,4 +74,8 @@ Long-press the home screen to see the link status. Settings > About > Save Logs 
 | No accessory | Use a cable that carries data, and check that it works with DJI Fly |
 | Session refused | Close DJI Fly and plug the cable in again |
 | Session open, registering | Plug the cable in again. If it stays there, the goggles' firmware may expect a newer app version than the one in `Protocol.swift` |
+| The goggles' Wi-Fi is off | Turn on sharing the live view to a mobile device in the goggles' menu |
+| Looking for goggles on Wi-Fi | Check that the phone is on the goggles' Wi-Fi and that Local Network is on for iFlyView in iOS Settings |
+| The phone goes back to another Wi-Fi | iOS prefers networks with internet. Turn off Auto-Join for that network in iOS Settings > Wi-Fi |
+| Poor or uneven Wi-Fi video | The goggles lower the quality on a weak link. Move closer to them. Saved logs show Mbps every 10 seconds and the cause of each stall |
 | Registered, no video yet | Check that an air unit is linked and the goggles show a picture |
