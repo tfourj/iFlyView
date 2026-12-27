@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var outlineFrame = CGRect.zero
     @State private var revealStep = Reveal.hidden
     @AppStorage("fillScreen") private var fillScreen = false
+    @AppStorage(LinkSource.key) private var source = LinkSource.usb
     @State private var isSettingsOpen = false
     @State private var settingsButton = CGRect.zero
 
@@ -46,6 +47,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.35), value: state)
         .animation(.easeInOut(duration: 0.25), value: video.notice)
         .onChange(of: orientation) { orientation.apply() }
+        .onChange(of: source) { link.sourceChanged() }
         .onChange(of: link.state) { video.pip.setAutomatic(link.state == .live) }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
