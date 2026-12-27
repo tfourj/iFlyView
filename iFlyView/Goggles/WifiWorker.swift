@@ -48,6 +48,7 @@ final class WifiWorker: LinkWorker {
     private var unconfirmed = 0
     private var reported = (time: Date(), bytes: 0, frames: 0)
     private var videoBytes = 0
+    private var stalls = StallMonitor()
     private var controlFrames = 0
     private var kinds: Set<String> = []
 
@@ -113,6 +114,7 @@ final class WifiWorker: LinkWorker {
 
     private func tick() {
         ticks += 1
+        stalls.tick(at: Self.now)
         guard isOpen else {
             if ticks % 25 == 1 { send(openPacket) }
             // Starts over, because the phone may have joined another network.
@@ -132,6 +134,8 @@ final class WifiWorker: LinkWorker {
         }
         if ticks % 50 == 0 { report() }
     }
+
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
     private func confirm() {
         unconfirmed = 0
@@ -191,7 +195,9 @@ final class WifiWorker: LinkWorker {
             onState(.connected, "Wi-Fi session open, no video yet")
         }
         switch WifiHeader.Kind(rawValue: header.kind) {
-        case .status: handleStatus(packet)
+        case .status:
+            handleStatus(packet)
+            stalls.packet(isVideo: false, isMissing: stream.isWaiting, at: Self.now)
         case .video:
             guard let status = WindowStatus(packet, at: 8) else { return }
             videoPackets += 1
@@ -201,6 +207,7 @@ final class WifiWorker: LinkWorker {
                 .flatMap { assembler.feed($0) }
             // Right away after a loss or a whole frame. Waiting makes the goggles lower the quality.
             if stream.lost != lost || !units.isEmpty || unconfirmed >= Self.packetsPerAck { confirm() }
+            stalls.packet(isVideo: true, isMissing: stream.isWaiting, at: Self.now)
             units.forEach(handleVideo)
         case .download:
             // Not used, but the goggles expect it to be acknowledged.
@@ -235,6 +242,7 @@ final class WifiWorker: LinkWorker {
     private func handleVideo(_ unit: [UInt8]) {
         video.enqueue(accessUnit: unit)
         lastVideo = Date()
+        if let stall = stalls.frame(at: Self.now) { AppLog.write(stall) }
         frames += 1
         videoBytes += unit.count
         inspect(unit)
@@ -270,7 +278,7 @@ final class WifiWorker: LinkWorker {
             let seconds = Date().timeIntervalSince(reported.time)
             let megabits = Double(videoBytes - reported.bytes) * 8 / 1_000_000 / seconds
             let rate = Double(frames - reported.frames) / seconds
-            AppLog.write(String(format: "Wi-Fi %.1f Mbps, %.0f fps, ", megabits, rate) + counts)
+            AppLog.write(String(format: "Wi-Fi %.1f Mbps, %.0f fps, ", megabits, rate) + stalls.summary() + ", " + counts)
             reported = (Date(), videoBytes, frames)
         }
         if !isLive { onState(.connected, "Wi-Fi session open, no video yet\n\(counts)") }

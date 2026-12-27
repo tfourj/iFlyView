@@ -61,6 +61,8 @@ struct WifiReceiver {
     private var missing: [(number: UInt16, losses: UInt8)] = []
     private var early: [UInt16: [UInt8]] = [:]
     private(set) var lost = 0
+    /// Whether later packets are held back by a missing one.
+    var isWaiting: Bool { !early.isEmpty }
 
     init(baseSequence: UInt16, window: UInt16) {
         delivered = baseSequence >> 3
