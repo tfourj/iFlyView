@@ -2,36 +2,55 @@ import AVFoundation
 import Combine
 import CoreMedia
 import UIKit
+import VideoToolbox
 
-/// Turns Annex-B access units into sample buffers and shows them at once.
-/// The hardware decoder runs inside AVSampleBufferDisplayLayer.
+/// Turns Annex-B access units into sample buffers and shows them.
+/// They are decoded inside AVSampleBufferDisplayLayer, or by FrameDecoder if chosen in Advanced.
 final class VideoSink: ObservableObject {
     @Published private(set) var recordingSince: Date?
     /// Short result text after a recording ends.
     @Published var notice: String?
 
     let layer: AVSampleBufferDisplayLayer
+    let feed = StatsFeed()
     private let renderer: AVSampleBufferVideoRenderer
     private let queue = DispatchQueue(label: "video", qos: .userInteractive)
     private var format: CMVideoFormatDescription?
     private var parameterSets: [[UInt8]] = []
     private var needsKeyframe = true
     private var recorder: Recorder?
+    private var settings = VideoSettings.current
+    private var settingsObserver: NSObjectProtocol?
+    /// Only set while VideoToolbox is in use.
+    private var decoder: FrameDecoder?
+    private var activeDecoder: VideoDecoder?
+    private var imageFormat: CMVideoFormatDescription?
+    private var pacer = FramePacer()
+    private var meter = StatsMeter()
 
     init() {
         layer = AVSampleBufferDisplayLayer()
         renderer = layer.sampleBufferRenderer
         layer.videoGravity = .resizeAspect
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            let new = VideoSettings.current
+            self?.queue.async { self?.settings = new }
+        }
     }
 
     func enqueue(accessUnit: [UInt8]) {
-        queue.async { self.process(accessUnit) }
+        let arrival = CMClockGetTime(CMClockGetHostTimeClock())
+        queue.async { self.process(accessUnit, arrival: arrival) }
     }
 
     /// Call when a session starts.
     func reset() {
         queue.async {
             self.needsKeyframe = true
+            self.meter = StatsMeter()
+            self.parameterSets = []
             self.renderer.flush(removingDisplayedImage: true, completionHandler: nil)
         }
     }
@@ -71,7 +90,7 @@ final class VideoSink: ObservableObject {
         }
     }
 
-    private func process(_ unit: [UInt8]) {
+    private func process(_ unit: [UInt8], arrival: CMTime) {
         var sps: [UInt8]?, pps: [UInt8]?
         var avcc: [UInt8] = []
         var isKeyframe = false
@@ -93,18 +112,85 @@ final class VideoSink: ObservableObject {
         if let sps, let pps, [sps, pps] != parameterSets { updateFormat(sps, pps) }
         guard !avcc.isEmpty, let format else { return }
 
+        if meter.arrived(size: unit.count, isKeyframe: isKeyframe, at: arrival.seconds) { publishStats() }
         if renderer.status == .failed || renderer.requiresFlushToResumeDecoding {
             if !needsKeyframe { AppLog.write("Decoder reset: \(renderer.error?.localizedDescription ?? "flush needed")") }
             renderer.flush()
-            needsKeyframe = true
+            if decoder == nil { needsKeyframe = true }
         }
+        // Decoding can only start at a keyframe, so a new choice waits for the next one.
+        if isKeyframe, activeDecoder != settings.decoder { startDecoder(for: format) }
         if needsKeyframe {
             guard isKeyframe else { return }
             needsKeyframe = false
         }
-        guard let sample = makeSample(avcc, format, isKeyframe) else { return }
+        guard let sample = makeSample(avcc, format, isKeyframe, time: arrival) else { return }
         recorder?.append(sample, format: format, isKeyframe: isKeyframe)
-        renderer.enqueue(sample)
+
+        let showTime = settings.isSmooth
+            ? CMTime(seconds: pacer.time(for: arrival.seconds), preferredTimescale: 1_000_000) : nil
+        if let decoder {
+            decode(sample, with: decoder, showTime: showTime)
+        } else {
+            show(sample, at: showTime)
+        }
+    }
+
+    private func startDecoder(for format: CMVideoFormatDescription) {
+        activeDecoder = settings.decoder
+        decoder = settings.decoder == .videoToolbox ? FrameDecoder(format: format) : nil
+        renderer.flush()
+        let name = decoder.map { "VideoToolbox, \($0.isHardware ? "hardware" : "software")" } ?? "Automatic"
+        meter.setDecoder(name)
+        AppLog.write("Decoder: \(name)")
+    }
+
+    private func decode(_ sample: CMSampleBuffer, with decoder: FrameDecoder, showTime: CMTime?) {
+        decoder.decode(sample) { [weak self] status, image, seconds in
+            self?.queue.async {
+                guard let self, self.decoder === decoder else { return }
+                guard status == noErr, let image else {
+                    self.decodeFailed(status)
+                    return
+                }
+                self.meter.decoded(in: seconds)
+                let time = CMSampleBufferGetPresentationTimeStamp(sample)
+                if let frame = self.makeSample(image, time: time) { self.show(frame, at: showTime) }
+            }
+        }
+    }
+
+    private func decodeFailed(_ status: OSStatus) {
+        meter.failed()
+        // Other errors affect single frames. Without a session, nothing can be decoded.
+        guard status == kVTInvalidSessionErr || status == kVTVideoDecoderMalfunctionErr else { return }
+        AppLog.write("Decoder stopped: \(status)")
+        activeDecoder = nil
+        needsKeyframe = true
+    }
+
+    /// Shows a frame at a time, or as soon as possible.
+    private func show(_ sample: CMSampleBuffer, at time: CMTime?) {
+        guard let time else {
+            Self.set(kCMSampleAttachmentKey_DisplayImmediately, on: sample)
+            renderer.enqueue(sample)
+            return
+        }
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+        var copy: CMSampleBuffer?
+        CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: sample, sampleTimingEntryCount: 1,
+                                              sampleTimingArray: &timing, sampleBufferOut: &copy)
+        if let copy { renderer.enqueue(copy) }
+    }
+
+    private func publishStats() {
+        guard settings.showsStats else { return }
+        let stats = meter.stats
+        DispatchQueue.main.async { self.feed.stats = stats }
+        renderer.loadVideoPerformanceMetrics { [weak self] metrics in
+            guard let self, let metrics else { return }
+            self.queue.async { self.meter.setDropped(metrics.numberOfDroppedFrames) }
+        }
     }
 
     private func updateFormat(_ sps: [UInt8], _ pps: [UInt8]) {
@@ -124,10 +210,12 @@ final class VideoSink: ObservableObject {
         format = desc
         parameterSets = [sps, pps]
         needsKeyframe = true
+        activeDecoder = nil
+        meter.setFormat(width: size.width, height: size.height, sps: sps)
     }
 
-    private func makeSample(_ avcc: [UInt8], _ format: CMVideoFormatDescription,
-                            _ isKeyframe: Bool) -> CMSampleBuffer? {
+    private func makeSample(_ avcc: [UInt8], _ format: CMVideoFormatDescription, _ isKeyframe: Bool,
+                            time: CMTime) -> CMSampleBuffer? {
         var block: CMBlockBuffer?
         guard CMBlockBufferCreateWithMemoryBlock(
             allocator: nil, memoryBlock: nil, blockLength: avcc.count, blockAllocator: nil,
@@ -138,9 +226,7 @@ final class VideoSink: ObservableObject {
                                           offsetIntoDestination: 0, dataLength: avcc.count) == noErr
         else { return nil }
 
-        var timing = CMSampleTimingInfo(duration: .invalid,
-                                        presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
-                                        decodeTimeStamp: .invalid)
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: time, decodeTimeStamp: .invalid)
         var size = avcc.count
         var sample: CMSampleBuffer?
         guard CMSampleBufferCreateReady(
@@ -150,18 +236,29 @@ final class VideoSink: ObservableObject {
             sampleBufferOut: &sample) == noErr, let sample
         else { return nil }
 
-        if let list = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true),
-           CFArrayGetCount(list) > 0 {
-            let dict = unsafeBitCast(CFArrayGetValueAtIndex(list, 0), to: CFMutableDictionary.self)
-            CFDictionarySetValue(dict,
-                Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
-                Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
-            if !isKeyframe {
-                CFDictionarySetValue(dict,
-                    Unmanaged.passUnretained(kCMSampleAttachmentKey_NotSync).toOpaque(),
-                    Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
-            }
-        }
+        if !isKeyframe { Self.set(kCMSampleAttachmentKey_NotSync, on: sample) }
         return sample
+    }
+
+    private func makeSample(_ image: CVImageBuffer, time: CMTime) -> CMSampleBuffer? {
+        if imageFormat.map({ CMVideoFormatDescriptionMatchesImageBuffer($0, imageBuffer: image) }) != true {
+            imageFormat = nil
+            CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image,
+                                                         formatDescriptionOut: &imageFormat)
+        }
+        guard let imageFormat else { return nil }
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: image, formatDescription: imageFormat,
+                                                 sampleTiming: &timing, sampleBufferOut: &sample)
+        return sample
+    }
+
+    private static func set(_ key: CFString, on sample: CMSampleBuffer) {
+        guard let list = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true),
+              CFArrayGetCount(list) > 0 else { return }
+        let dict = unsafeBitCast(CFArrayGetValueAtIndex(list, 0), to: CFMutableDictionary.self)
+        CFDictionarySetValue(dict, Unmanaged.passUnretained(key).toOpaque(),
+                             Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
     }
 }
