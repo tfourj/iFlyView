@@ -29,7 +29,9 @@ protocol LinkWorker: AnyObject {
 final class GogglesLink: ObservableObject {
     static let protocolName = "com.dji.logiclink"
 
-    @Published private(set) var state = LinkState.disconnected
+    @Published private(set) var state = LinkState.disconnected {
+        didSet { if state != oldValue { video.linkChanged(to: state) } }
+    }
     /// Technical status. Hidden in the UI until you long-press the home screen.
     @Published private(set) var detail = "No accessory"
 

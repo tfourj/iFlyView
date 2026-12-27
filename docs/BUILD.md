@@ -40,6 +40,7 @@ In `iFlyView/`:
   - `VideoSink.swift`, `Recorder.swift`: playback and recording
   - `FrameDecoder.swift`, `VideoSettings.swift`: VideoToolbox decoder and the Advanced options
   - `StartPicture.swift`: made-up keyframe for Wi-Fi video
+  - `StatusPicture.swift`: Not Connected as a video frame, for Picture in Picture
   - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
   - `VideoStats.swift`: numbers for Stats for Nerds
 - `UI/`: home screen, viewer and settings

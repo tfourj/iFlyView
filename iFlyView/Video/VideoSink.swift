@@ -24,6 +24,10 @@ final class VideoSink: ObservableObject {
     /// Set if the stream has no keyframes to wait for.
     private var makesKeyframe = false
     private var hasPicture = false
+    /// Off from the end of a session to the start of the next, so that late frames don't cover the status.
+    private var isRunning = true
+    /// Shown while there is no video.
+    private var status = "Not Connected"
     private var recorder: Recorder?
     private var settings = VideoSettings.current
     private var settingsObserver: NSObjectProtocol?
@@ -60,8 +64,44 @@ final class VideoSink: ObservableObject {
             self.meter = StatsMeter()
             self.parameterSets = []
             self.hasPicture = false
+            self.isRunning = true
             DispatchQueue.main.async { self.pictureSize = nil }
-            self.renderer.flush(removingDisplayedImage: true, completionHandler: nil)
+            self.showStatus()
+        }
+    }
+
+    /// Replaces the last picture when the goggles are gone. Call from the main thread.
+    func linkChanged(to state: LinkState) {
+        // On the home screen the last picture fades out first.
+        let delay = state == .disconnected && !pip.isActive ? 0.5 : 0
+        queue.async {
+            switch state {
+            case .disconnected:
+                self.status = "Not Connected"
+                self.isRunning = false
+                self.hasPicture = false
+            case .connecting: self.status = "Connecting"
+            case .connected: self.status = "Waiting for Video"
+            case .live: return
+            }
+            self.queue.asyncAfter(deadline: .now() + delay) { self.showStatus() }
+        }
+    }
+
+    private func showStatus() {
+        guard !hasPicture else { return }
+        renderer.flush(removingDisplayedImage: true) { [weak self] in
+            self?.queue.async {
+                guard let self, !self.hasPicture else { return }
+                let size = self.format.map(CMVideoFormatDescriptionGetDimensions)
+                    ?? CMVideoDimensions(width: 1920, height: 1080)
+                let time = CMClockGetTime(CMClockGetHostTimeClock())
+                guard let image = StatusPicture.make(self.status, size: CGSize(width: Int(size.width),
+                                                                               height: Int(size.height))),
+                      let sample = self.makeSample(image, time: time) else { return }
+                Self.set(kCMSampleAttachmentKey_DisplayImmediately, on: sample)
+                self.renderer.enqueue(sample)
+            }
         }
     }
 
@@ -111,6 +151,7 @@ final class VideoSink: ObservableObject {
     }
 
     private func process(_ unit: [UInt8], arrival: CMTime) {
+        guard isRunning else { return }
         var sps: [UInt8]?, pps: [UInt8]?
         var avcc: [UInt8] = []
         var isKeyframe = false
@@ -189,7 +230,7 @@ final class VideoSink: ObservableObject {
     private func decode(_ sample: CMSampleBuffer, with decoder: FrameDecoder, showTime: CMTime?) {
         decoder.decode(sample) { [weak self] status, image, seconds in
             self?.queue.async {
-                guard let self, self.decoder === decoder else { return }
+                guard let self, self.decoder === decoder, self.isRunning else { return }
                 guard status == noErr, let image else {
                     self.decodeFailed(status)
                     return
