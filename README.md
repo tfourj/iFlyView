@@ -1,0 +1,42 @@
+<div align="center">
+
+<img src=".github/assets/icon.svg" alt="iFlyView icon" width="140">
+
+# iFlyView
+
+Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
+
+</div>
+
+## App Screenshots
+
+<p align="center">
+  <img src=".github/assets/not-connected.png" alt="iFlyView with no goggles connected" width="32%">
+  <img src=".github/assets/connected.png" alt="iFlyView connected and waiting for video" width="32%">
+  <img src=".github/assets/settings.png" alt="iFlyView settings" width="32%">
+</p>
+
+## What It Does
+
+- Shows the goggles' picture full screen
+- Records the original H.264 stream to Photos, without re-encoding
+- Locks to landscape, portrait or follows the device
+
+## Usage
+
+1. Close DJI Fly. Only one app can use the goggles at a time.
+2. Turn on the goggles and connect them to the phone with a USB-C to USB-C cable.
+3. Open iFlyView.
+
+Tap the screen to show the controls and settings. If it stays on "Waiting for Video", see
+[docs/BUILD.md](docs/BUILD.md#troubleshooting).
+
+## Building
+
+Needs Xcode 27.3 and a device on iOS 18 or later. See [docs/BUILD.md](docs/BUILD.md).
+
+## Credits
+
+- [third-eye](https://github.com/wllm-rbnt/third-eye) by William Robinet, for the USB protocol
+
+Not affiliated with DJI.
