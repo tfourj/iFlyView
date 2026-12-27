@@ -181,6 +181,7 @@ private struct SettingsContent: View {
     let close: () -> Void
     @AppStorage(ScreenOrientation.key) private var orientation = ScreenOrientation.landscape
     @AppStorage("fillScreen") private var fillScreen = false
+    @AppStorage(LinkSource.key) private var source = LinkSource.usb
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -191,6 +192,20 @@ private struct SettingsContent: View {
                     CardButton(symbol: "info", label: "About", action: { show(.about) })
                     CardButton(symbol: "xmark", label: "Close", action: close)
                 }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Connection")
+                    Spacer()
+                    if source == .wifi { Text("Experimental") }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                Picker("Connection", selection: $source) {
+                    ForEach(LinkSource.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
             }
 
             VStack(alignment: .leading, spacing: 8) {

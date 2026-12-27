@@ -89,7 +89,7 @@ final class GogglesLink: ObservableObject {
         state = .disconnected
     }
 
-    /// Call when the choice in Advanced changes.
+    /// Call when the choice in Settings changes.
     func sourceChanged() {
         guard source != .current else { return }
         source = .current

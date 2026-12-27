@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Connection, Wi-Fi tuning, decoder, smoothing and stats, shown inside the settings card.
+/// Wi-Fi tuning, decoder, smoothing and stats, shown inside the settings card.
 struct AdvancedView: View {
     let back: () -> Void
     let close: () -> Void
@@ -20,17 +20,6 @@ struct AdvancedView: View {
                 CardButton(symbol: "xmark", label: "Close", action: close)
             }
             .overlay { Text("Advanced").font(.title3.weight(.semibold)) }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Connection")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Picker("Connection", selection: $source) {
-                    ForEach(LinkSource.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                if source == .wifi { note("Experimental. Uses Bluetooth to find the goggles and join their Wi-Fi") }
-            }
 
             if source == .wifi { wifiTuning }
 
