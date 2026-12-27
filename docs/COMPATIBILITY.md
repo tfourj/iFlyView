@@ -17,7 +17,8 @@
 |---|:---:|:---:|
 | iPhone with USB-C, iOS 18 or later | ✅ | ⚠️ |
 | iPad with USB-C, iPadOS 18 or later | ✅ | ⚠️ |
-| iPhone or iPad with Lightning, iOS 18 or later | ❓ | ⚠️ |
+| iPhone with Lightning, iOS 18 or later | ✅ | ⚠️ |
+| iPad with Lightning, iPadOS 18 or later | ❓ | ⚠️ |
 | Android | ❌ | ❌ |
 
 ## Features

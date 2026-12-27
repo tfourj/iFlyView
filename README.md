@@ -43,7 +43,7 @@ Join the beta on [TestFlight](https://testflight.apple.com/join/1w9QsCty).
 ## Usage
 
 1. Close DJI Fly. Only one app can use the goggles at a time.
-2. Turn on the goggles and connect them to the phone with a USB-C to USB-C cable.
+2. Turn on the goggles and connect them to the phone with a USB-C to USB-C or Lightning to USB-C cable.
 3. Open iFlyView.
 
 Tap the screen to show the controls and settings. If it stays on "Waiting for Video", see
@@ -63,3 +63,6 @@ Needs Xcode 27.3 and a device on iOS 18 or later. See [docs/BUILD.md](docs/BUILD
 This project is licensed under the GPLv3 - see the [License](LICENSE) file for details.
 
 Not affiliated with DJI.
+
+> [!NOTE]
+> This app was developed using AI tools.
