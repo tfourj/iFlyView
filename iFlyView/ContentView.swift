@@ -5,21 +5,29 @@ struct ContentView: View {
     @ObservedObject var link: GogglesLink
     @ObservedObject var video: VideoSink
     @AppStorage(ScreenOrientation.key) private var orientation = ScreenOrientation.landscape
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isStarting = true
+    @State private var isOutlineShown = false
+    @State private var outlineAngle = 0.0
     @State private var isSettingsOpen = false
     @State private var settingsButton = CGRect.zero
+
+    /// The splash is the home screen as it looks when not connected, whatever the link is doing.
+    private var state: LinkState { isStarting ? .disconnected : link.state }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoView(layer: video.layer)
                 .ignoresSafeArea()
-                .opacity(link.state == .live ? 1 : 0)
-            if link.state == .live {
+                .opacity(state == .live ? 1 : 0)
+            if state == .live {
                 ViewerView(video: video, isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
                     .transition(.opacity)
             } else {
-                HomeView(state: link.state, detail: link.detail, isSettingsOpen: $isSettingsOpen,
-                         settingsButton: $settingsButton)
+                HomeView(state: state, detail: link.detail, isStarting: isStarting,
+                         isOutlineShown: isOutlineShown, outlineAngle: outlineAngle,
+                         isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
                     .transition(.opacity)
             }
             if isSettingsOpen {
@@ -28,16 +36,33 @@ struct ContentView: View {
             }
             if let notice = video.notice { Toast(text: notice) }
         }
-        .animation(.easeInOut(duration: 0.35), value: link.state)
+        .animation(.easeInOut(duration: 0.35), value: state)
         .animation(.easeInOut(duration: 0.25), value: video.notice)
         .onChange(of: orientation) { orientation.apply() }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
+        .task {
+            if isStarting { await showSplash() }
+        }
         .task(id: video.notice) {
             guard video.notice != nil else { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             if !Task.isCancelled { video.notice = nil }
         }
+    }
+
+    /// Turns the screen while it is still black, then turns the outline from how the phone is held to match.
+    private func showSplash() async {
+        let turned = await ScreenOrientation.release()
+        outlineAngle = reduceMotion ? 0 : -turned
+        withAnimation(.easeOut(duration: 0.4)) { isOutlineShown = true }
+        try? await Task.sleep(for: .seconds(1))
+        if outlineAngle != 0 {
+            // Starts gently, speeds up, then lands softly.
+            withAnimation(.timingCurve(0.7, 0, 0.2, 1, duration: 1.8)) { outlineAngle = 0 }
+            try? await Task.sleep(for: .seconds(1.65))
+        }
+        withAnimation(.smooth(duration: 0.6)) { isStarting = false }
     }
 }
 
@@ -46,6 +71,9 @@ struct ContentView: View {
 struct HomeView: View {
     let state: LinkState
     let detail: String
+    let isStarting: Bool
+    let isOutlineShown: Bool
+    let outlineAngle: Double
     @Binding var isSettingsOpen: Bool
     @Binding var settingsButton: CGRect
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -64,50 +92,61 @@ struct HomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 40) {
-            outline.accessibilityHidden(true)
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
-                    if isConnected { Circle().fill(.green).frame(width: 8, height: 8) }
-                    Text(title)
-                        .font(.title3.weight(.medium))
-                        .foregroundStyle(isConnected ? Color.white : Color.secondary)
-                }
-                if isConnected {
-                    Text("Waiting for Video")
-                        .font(.subheadline)
+        content
+            .rotationEffect(.degrees(outlineAngle))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+            .overlay(alignment: .bottom) {
+                if showDetail {
+                    Text(detail)
+                        .font(.footnote.monospaced())
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding()
                 }
             }
-            .accessibilityElement(children: .combine)
+            .contentShape(Rectangle())
+            .onTapGesture { showControls.toggle(); touches += 1 }
+            .onLongPressGesture { showDetail.toggle() }
+            .overlay(alignment: .topTrailing) {
+                if !isStarting, showControls || isSettingsOpen || voiceOver {
+                    SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
+                        .padding(8)
+                        .transition(.opacity)
+                }
+            }
+            .allowsHitTesting(!isStarting)
+            .animation(.easeInOut(duration: 0.25), value: showControls)
+            .onChange(of: isSettingsOpen) { showControls = true; touches += 1 }
+            .task(id: touches) {
+                guard showControls, !isSettingsOpen else { return }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if !Task.isCancelled { showControls = false }
+            }
+    }
+
+    private var content: some View {
+        VStack(spacing: 40) {
+            outline.accessibilityHidden(true).opacity(isOutlineShown ? 1 : 0)
+            if !isStarting { status.transition(.opacity) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottom) {
-            if showDetail {
-                Text(detail)
-                    .font(.footnote.monospaced())
+    }
+
+    private var status: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                if isConnected { Circle().fill(.green).frame(width: 8, height: 8) }
+                Text(title)
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(isConnected ? Color.white : Color.secondary)
+            }
+            if isConnected {
+                Text("Waiting for Video")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding()
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { showControls.toggle(); touches += 1 }
-        .onLongPressGesture { showDetail.toggle() }
-        .overlay(alignment: .topTrailing) {
-            if showControls || isSettingsOpen || voiceOver {
-                SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
-                    .padding(8)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.25), value: showControls)
-        .onChange(of: isSettingsOpen) { showControls = true; touches += 1 }
-        .task(id: touches) {
-            guard showControls, !isSettingsOpen else { return }
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            if !Task.isCancelled { showControls = false }
-        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var outline: some View {
@@ -117,7 +156,9 @@ struct HomeView: View {
             .frame(width: 220)
             .foregroundStyle(.white)
         if state == .disconnected {
-            image.opacity(0.25).overlay { image.mask { Wave() } }
+            image.opacity(0.25).overlay {
+                if isOutlineShown { image.mask { Wave() } }
+            }
         } else if state == .connecting {
             image.phaseAnimator([0.35, 1.0]) { view, opacity in
                 view.opacity(opacity)
@@ -133,12 +174,13 @@ struct HomeView: View {
 /// A soft band of light that moves from left to right, again and again.
 struct Wave: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = Date.now
     private static let period = 2.6
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { context in
             GeometryReader { proxy in
-                let time = context.date.timeIntervalSinceReferenceDate
+                let time = max(0, context.date.timeIntervalSince(start))
                 let progress = time.truncatingRemainder(dividingBy: Self.period) / Self.period
                 let band = proxy.size.width * 0.8
                 LinearGradient(colors: [.clear, .white, .clear], startPoint: .leading, endPoint: .trailing)
