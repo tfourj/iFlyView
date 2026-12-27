@@ -134,8 +134,9 @@ struct Registration {
 
     mutating func identified(at now: Date) { if identifiedAt == nil { identifiedAt = now } }
 
+    /// Skips answers to an earlier session, which can still arrive after a new one opens.
     mutating func handle(response frame: DumlFrame) {
-        guard frame.isResponse, frame.cmdSet == 0x00, frame.cmdId == 0x88 else { return }
+        guard attempts > 0, frame.isResponse, frame.cmdSet == 0x00, frame.cmdId == 0x88 else { return }
         if frame.payload.first == 0x18 { isAccepted = true }
         if frame.payload.first == 0x1D { isVersionAccepted = true }
     }
