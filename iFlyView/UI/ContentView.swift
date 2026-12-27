@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var revealStep = Reveal.hidden
     @AppStorage("fillScreen") private var fillScreen = false
     @AppStorage(LinkSource.key) private var source = LinkSource.usb
+    @AppStorage(PictureInPicture.automaticKey) private var startsPiP = true
     @State private var isSettingsOpen = false
     @State private var settingsButton = CGRect.zero
 
@@ -65,7 +66,8 @@ struct ContentView: View {
         .onChange(of: helper.joins) { link.retryWifi() }
         .onChange(of: orientation) { orientation.apply() }
         .onChange(of: source) { link.sourceChanged() }
-        .onChange(of: link.state) { video.pip.setAutomatic(link.state == .live) }
+        .onChange(of: link.state) { video.pip.setLive(link.state == .live) }
+        .onChange(of: startsPiP && link.state == .live) { _, isOn in video.pip.setAutomatic(isOn) }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task {
