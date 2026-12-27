@@ -1,0 +1,64 @@
+name: Build IPA (Unsigned)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.3.app
+          xcodebuild -version
+
+      # A tag sets the version, and About leaves out the build number.
+      - name: Read version
+        run: |
+          version="$(sed -n 's/^APP_VERSION = //p' Version.xcconfig)"
+          final=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+            final=true
+          fi
+          if ! [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "::error::$version is not a valid app version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "FINAL=$final" >> "$GITHUB_ENV"
+
+      - name: Build app
+        run: |
+          xcodebuild build \
+            -project iFlyView.xcodeproj \
+            -scheme iFlyView \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            APP_VERSION="$VERSION" \
+            APP_FINAL="$FINAL"
+
+      - name: Package IPA
+        run: |
+          mkdir build/Payload
+          ditto build/DerivedData/Build/Products/Release-iphoneos/iFlyView.app build/Payload/iFlyView.app
+          cd build
+          zip -qry "iFlyView-$VERSION.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iFlyView-${{ env.VERSION }}
+          path: build/*.ipa
+          if-no-files-found: error

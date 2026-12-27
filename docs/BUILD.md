@@ -13,6 +13,8 @@ If you re-sign the app, keep `UISupportedExternalAccessoryProtocols` in Info.pli
 The version and build number are set in `Version.xcconfig`. TestFlight builds use version 100.0.0, and About shows
 `DISPLAY_VERSION` and `DISPLAY_BUILD` instead.
 
+Pushing a tag like `v1.0.0` builds an unsigned IPA of that version on GitHub Actions. Download it from the run's artifacts.
+
 ## How it works
 
 The goggles show up as an External Accessory with the protocol `com.dji.logiclink`. The app registers the way DJI Fly
