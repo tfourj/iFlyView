@@ -36,6 +36,10 @@ Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
 - Locks to landscape, portrait or follows the device
 - Optional VideoToolbox decoder, smooth playback and live stream stats
 
+## Install
+
+Join the beta on [TestFlight](https://testflight.apple.com/join/1w9QsCty).
+
 ## Usage
 
 1. Close DJI Fly. Only one app can use the goggles at a time.
