@@ -43,6 +43,7 @@ Needs Xcode 27.3 and a device on iOS 18 or later. See [docs/BUILD.md](docs/BUILD
 ## Credits
 
 - [third-eye](https://github.com/wllm-rbnt/third-eye) by William Robinet, for the USB protocol
+- [neo-control](https://github.com/paulohteix-coder/neo-control) by paulohteix-coder, for notes on DJI's Wi-Fi protocol
 
 ## License
 
