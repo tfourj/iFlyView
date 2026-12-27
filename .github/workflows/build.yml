@@ -24,40 +24,11 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.3.app
           xcodebuild -version
 
-      # A tag sets the version.
-      - name: Read version
-        run: |
-          version="$(sed -n 's/^APP_VERSION = //p' Version.xcconfig)"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
-          fi
-          if ! [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
-            echo "::error::$version is not a valid app version"
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-
-      - name: Build app
-        run: |
-          xcodebuild build \
-            -project iFlyView.xcodeproj \
-            -scheme iFlyView \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData \
-            ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO \
-            APP_VERSION="$VERSION"
-
-      - name: Package IPA
-        run: |
-          mkdir build/Payload
-          ditto build/DerivedData/Build/Products/Release-iphoneos/iFlyView.app build/Payload/iFlyView.app
-          cd build
-          zip -qry "iFlyView-$VERSION.ipa" Payload
+      - name: Build IPA
+        run: scripts/build_ipa.sh
 
       - uses: actions/upload-artifact@v4
         with:
-          name: iFlyView-${{ env.VERSION }}
+          name: iFlyView
           path: build/*.ipa
           if-no-files-found: error
