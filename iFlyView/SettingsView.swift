@@ -31,6 +31,7 @@ struct SettingsOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
     @State private var contentHeight: CGFloat = 0
+    @State private var heights: [SettingsPage: CGFloat] = [:]
     @State private var page = SettingsPage.main
 
     private static let margin: CGFloat = 12
@@ -83,11 +84,16 @@ struct SettingsOverlay: View {
     }
 
     private func show(_ new: SettingsPage) {
-        withAnimation(animation) { page = new }
+        withAnimation(animation) {
+            page = new
+            // A page that is still on its way out comes back without reporting its height again.
+            if let height = heights[new] { contentHeight = height }
+        }
     }
 
     /// Follows the page that is shown. Another one can still be on its way out.
     private func resize(to height: CGFloat, for sender: SettingsPage) {
+        heights[sender] = height
         guard sender == page else { return }
         if isExpanded {
             withAnimation(animation) { contentHeight = height }
