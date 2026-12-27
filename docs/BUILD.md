@@ -80,6 +80,7 @@ Long-press the home screen to see the link status. Settings > About > Save Logs 
 | Status | Try |
 |---|---|
 | No accessory | Use a cable that carries data, and check that it works with DJI Fly |
+| Accessory without a protocol | Set Settings > Advanced > USB Protocol to Automatic |
 | Session refused | Close DJI Fly and plug the cable in again |
 | Session open, registering | Plug the cable in again. If it stays there, the goggles' firmware may expect a newer app version than the one in `Protocol.swift` |
 | The goggles' Wi-Fi is off | Turn on sharing the live view to a mobile device in the goggles' menu |
