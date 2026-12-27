@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Wi-Fi tuning, decoder, Picture in Picture, smoothing and stats, shown inside the settings card.
+/// Wi-Fi tuning, decoder, Picture in Picture, smoothing, stats and USB protocol, shown inside the settings card.
 struct AdvancedView: View {
     let back: () -> Void
     let close: () -> Void
     @AppStorage(LinkSource.key) private var source = LinkSource.usb
+    @AppStorage(UsbProtocol.key) private var usbProtocol = UsbProtocol.automatic
     @AppStorage(WifiSettings.windowKey) private var window = WifiSettings().window
     @AppStorage(WifiSettings.packetsPerAckKey) private var packetsPerAck = WifiSettings().packetsPerAck
     @AppStorage(WifiSettings.patienceKey) private var patience = WifiSettings().patience
@@ -61,6 +62,12 @@ struct AdvancedView: View {
             .tint(.green)
             .padding(.horizontal, 14)
             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+            if source == .usb {
+                choice("USB Protocol", $usbProtocol, UsbProtocol.allCases, note: "Reconnects when changed") { $0.title }
+                    .padding(.horizontal, 14)
+                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
         }
         .foregroundStyle(.white)
         .buttonStyle(.plain)
@@ -112,8 +119,9 @@ struct AdvancedView: View {
         resends = standard.resends
     }
 
-    private func choice(_ title: String, _ selection: Binding<Int>, _ values: [Int], note text: String? = nil,
-                        label: @escaping (Int) -> String) -> some View {
+    private func choice<Value: Hashable>(_ title: String, _ selection: Binding<Value>, _ values: [Value],
+                                         note text: String? = nil,
+                                         label: @escaping (Value) -> String) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

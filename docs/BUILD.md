@@ -22,9 +22,10 @@ artifacts.
 
 ## How it works
 
-The goggles show up as an External Accessory with the protocol `com.dji.logiclink`. The app registers the way DJI Fly
-does and keeps answering the goggles' identity and heartbeat requests. The goggles then send H.264, which goes straight
-to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen in Settings > Advanced.
+The goggles show up as an External Accessory with the protocol `com.dji.logiclink`. The app also tries DJI Fly's other
+protocols, for goggles that don't offer that one or don't answer on it. It registers the way DJI Fly does and keeps
+answering the goggles' identity and heartbeat requests. The goggles then send H.264, which goes straight to
+`AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen in Settings > Advanced.
 
 Over Wi-Fi (experimental) the goggles send the same kind of video from `192.168.2.1`, UDP port 9003, as numbered packets
 that the app acknowledges. This video has no keyframes, which iOS needs to start, so the app makes a gray one and the
@@ -79,6 +80,7 @@ Long-press the home screen to see the link status. Settings > About > Save Logs 
 | Status | Try |
 |---|---|
 | No accessory | Use a cable that carries data, and check that it works with DJI Fly |
+| Accessory without a protocol | Set Settings > Advanced > USB Protocol to Automatic |
 | Session refused | Close DJI Fly and plug the cable in again |
 | Session open, registering | Plug the cable in again. If it stays there, the goggles' firmware may expect a newer app version than the one in `Protocol.swift` |
 | The goggles' Wi-Fi is off | Turn on sharing the live view to a mobile device in the goggles' menu |

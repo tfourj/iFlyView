@@ -16,6 +16,25 @@ enum LinkSource: String, CaseIterable, Identifiable {
     var title: String { self == .usb ? "USB" : "Wi-Fi" }
 }
 
+/// The accessory protocol to use over USB. Apart from automatic, these are the ones DJI Fly declares, in the order to
+/// try them. The Goggles 3 use the first. iOS only shows accessories whose protocols are also in Info.plist.
+enum UsbProtocol: String, CaseIterable, Identifiable {
+    case automatic, logiclink, common, video, `protocol`, fly
+
+    static let key = "usbProtocol"
+    static var current: UsbProtocol {
+        UserDefaults.standard.string(forKey: key).flatMap(UsbProtocol.init) ?? .automatic
+    }
+
+    var id: Self { self }
+    var title: String { self == .automatic ? "Automatic" : rawValue }
+    /// The full names to look for.
+    var names: [String] {
+        let choices = self == .automatic ? Self.allCases.filter { $0 != .automatic } : [self]
+        return choices.map { "com.dji.\($0.rawValue)" }
+    }
+}
+
 /// One session with the goggles. Reports from any thread.
 protocol LinkWorker: AnyObject {
     var onState: (LinkState, String) -> Void { get set }
@@ -27,8 +46,6 @@ protocol LinkWorker: AnyObject {
 /// Finds the goggles and keeps one session open while the app is active.
 /// Call everything here from the main thread.
 final class GogglesLink: ObservableObject {
-    static let protocolName = "com.dji.logiclink"
-
     @Published private(set) var state = LinkState.disconnected {
         didSet { if state != oldValue { video.linkChanged(to: state) } }
     }
@@ -38,8 +55,11 @@ final class GogglesLink: ObservableObject {
     let video: VideoSink
     private var worker: LinkWorker?
     private var source = LinkSource.current
+    private var usbProtocol = UsbProtocol.current
     private var observers: [NSObjectProtocol] = []
     private var isActive = false
+    /// How many names the connected goggles stayed silent on.
+    private var silentAttempts = 0
 
     init(video: VideoSink) {
         self.video = video
@@ -100,6 +120,17 @@ final class GogglesLink: ObservableObject {
         connect()
     }
 
+    /// Call when the USB protocol in Settings changes.
+    func usbProtocolChanged() {
+        guard usbProtocol != .current else { return }
+        usbProtocol = .current
+        silentAttempts = 0
+        AppLog.write("USB protocol: \(usbProtocol.title)")
+        guard source == .usb else { return }
+        disconnect("No accessory")
+        connect()
+    }
+
     /// Looks for the goggles on Wi-Fi at once. Call when the phone has joined their network, or to try again.
     func retryWifi() {
         guard source == .wifi, state == .disconnected else { return }
@@ -110,7 +141,9 @@ final class GogglesLink: ObservableObject {
     private func accessoriesChanged() {
         guard source == .usb else { return }
         if findGoggles() != nil { connect(); return }
+        silentAttempts = 0
         disconnect("No accessory")
+        connect()      // says so if one is there without the chosen protocol
     }
 
     private func disconnect(_ reason: String) {
@@ -120,9 +153,24 @@ final class GogglesLink: ObservableObject {
         set(.disconnected, reason)
     }
 
-    private func findGoggles() -> EAAccessory? {
-        EAAccessoryManager.shared().connectedAccessories
-            .first { $0.protocolStrings.contains(Self.protocolName) }
+    /// The accessory with the best name, and all of its names that are worth trying.
+    private func findGoggles() -> (accessory: EAAccessory, names: [String])? {
+        let accessories = EAAccessoryManager.shared().connectedAccessories
+        let wanted = usbProtocol.names
+        for name in wanted {
+            if let accessory = accessories.first(where: { $0.protocolStrings.contains(name) }) {
+                return (accessory, wanted.filter(accessory.protocolStrings.contains))
+            }
+        }
+        return nil
+    }
+
+    private func logAccessories() {
+        for accessory in EAAccessoryManager.shared().connectedAccessories {
+            AppLog.write("Accessory \(accessory.name), model \(accessory.modelNumber), "
+                + "firmware \(accessory.firmwareRevision), "
+                + "protocols \(accessory.protocolStrings.joined(separator: ", "))")
+        }
     }
 
     private func set(_ newState: LinkState, _ text: String) {
@@ -153,13 +201,17 @@ final class GogglesLink: ObservableObject {
             video.reset(makesKeyframe: true)
             return run(WifiWorker(video: video))
         }
-        guard let accessory = findGoggles() else { set(.disconnected, "No accessory"); return }
+        logAccessories()
+        guard let (accessory, names) = findGoggles() else {
+            let isOther = !EAAccessoryManager.shared().connectedAccessories.isEmpty
+            return set(.disconnected, isOther ? "Accessory without \(usbProtocol.title)" : "No accessory")
+        }
+        let name = names[silentAttempts % names.count]
         set(.connecting, "Found \(accessory.name)")
-        AppLog.write("Model \(accessory.modelNumber), firmware \(accessory.firmwareRevision), "
-            + "protocols \(accessory.protocolStrings.joined(separator: ", "))")
+        AppLog.write("Using \(name)")
         video.reset()
 
-        run(SessionWorker(accessory: accessory, video: video))
+        run(SessionWorker(accessory: accessory, protocolName: name, hasOtherNames: names.count > 1, video: video))
     }
 
     private func run(_ w: LinkWorker) {
@@ -173,6 +225,7 @@ final class GogglesLink: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, let w, self.worker === w else { return }
                 self.worker = nil
+                if (w as? SessionWorker)?.wasSilent == true { self.silentAttempts += 1 }
                 self.video.stopRecording()
                 // Still plugged in, or on Wi-Fi: try again shortly.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.connect() }
@@ -198,7 +251,13 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     var onState: (LinkState, String) -> Void = { _, _ in }
     var onEnd: () -> Void = {}
 
+    /// Set before `onEnd` if the goggles sent nothing the app knows.
+    private(set) var wasSilent = false
+
+    private static let silenceLimit: TimeInterval = 10
     private let accessory: EAAccessory
+    private let protocolName: String
+    private let hasOtherNames: Bool
     private let video: VideoSink
     private var session: EASession?
     private var outbox: [UInt8] = []
@@ -216,9 +275,12 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private var isLive = false
     private var lastVideo = Date.distantPast
     private var ended = false
+    private var hasReceived = false
 
-    init(accessory: EAAccessory, video: VideoSink) {
+    init(accessory: EAAccessory, protocolName: String, hasOtherNames: Bool, video: VideoSink) {
         self.accessory = accessory
+        self.protocolName = protocolName
+        self.hasOtherNames = hasOtherNames
         self.video = video
         super.init()
         name = "GogglesLink"
@@ -230,7 +292,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
 
         // The previous session can take a moment to be released.
         for _ in 0..<10 where session == nil && !isCancelled {
-            session = EASession(accessory: accessory, forProtocol: GogglesLink.protocolName)
+            session = EASession(accessory: accessory, forProtocol: protocolName)
             if session == nil { Thread.sleep(forTimeInterval: 0.3) }
         }
         guard !isCancelled else { return }
@@ -244,13 +306,20 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
             s.schedule(in: .current, forMode: .default)
             s.open()
         }
-        registration = Registration(openedAt: Date())
+        let openedAt = Date()
+        registration = Registration(openedAt: openedAt)
         onState(.connecting, "Session open, registering")
 
         while !isCancelled && !ended {
             autoreleasepool {
                 if registration.isDue(at: Date(), isLive: isLive) { register() }
                 reportWaiting()
+                if hasOtherNames, stats.controlFrames == 0, stats.videoPackets == 0,
+                   Date().timeIntervalSince(openedAt) > Self.silenceLimit {
+                    AppLog.write("Nothing on \(protocolName), trying the next protocol")
+                    wasSilent = true
+                    ended = true
+                }
                 if isLive, Date().timeIntervalSince(lastVideo) > 2 {
                     isLive = false
                     onState(.connected, "Video stopped")
@@ -283,6 +352,10 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
         while input.hasBytesAvailable {
             let n = input.read(&readBuffer, maxLength: Self.readSize)
             guard n > 0 else { return }
+            if !hasReceived {
+                hasReceived = true
+                AppLog.write("First bytes  \(AppLog.hex(readBuffer[0..<min(n, 24)]))")
+            }
             var packets: [(UInt8, [UInt8])] = []
             tunnel.feed(readBuffer[0..<n]) { packets.append(($0, $1)) }
             for (channel, payload) in packets {
