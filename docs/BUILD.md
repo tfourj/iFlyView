@@ -62,6 +62,7 @@ design/mockup.sh .github/assets/demo.gif demo.mp4
 1. Turn on the goggles and close DJI Fly.
 2. In iFlyView, choose Settings > Advanced > Connection > Wi-Fi and allow Bluetooth and the local network.
 3. Tap Connect when the goggles show up, and hold their power button for 2 seconds. They only ask once per phone.
+4. To tune the connection, turn on Stats for Nerds and change Wi-Fi Tuning in Settings > Advanced while watching.
 
 ## Troubleshooting
 
