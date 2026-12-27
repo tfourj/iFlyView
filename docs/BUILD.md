@@ -17,7 +17,8 @@ builds use version 100.0.0, and About shows the version from `Version.xcconfig` 
 `.testflight-build`, which is not in git.
 
 `scripts/build_ipa.sh` builds an unsigned IPA into `build/`. Add a tag, like `scripts/build_ipa.sh v1.0.0`, to build that
-release. Pushing a `v*` tag does the same on GitHub Actions, with the IPA in the run's artifacts.
+release. GitHub Actions does the same for `v*` tags, merged pull requests and manual runs, with the IPA in the run's
+artifacts.
 
 ## How it works
 
