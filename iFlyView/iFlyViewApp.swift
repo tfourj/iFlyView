@@ -5,6 +5,7 @@ struct iFlyViewApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var link = GogglesLink(video: VideoSink())
     @Environment(\.scenePhase) private var phase
+    @State private var wasInBackground = false
 
     init() {
         AppLog.start()
@@ -21,8 +22,11 @@ struct iFlyViewApp: App {
                 UIApplication.shared.isIdleTimerDisabled = true
                 ScreenOrientation.current.apply()
                 link.resume()
+                if wasInBackground { link.video.pip.stop() }
+                wasInBackground = false
             case .background:
-                link.suspend()
+                wasInBackground = true
+                link.enterBackground()
             default: break
             }
         }

@@ -21,6 +21,7 @@ to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen
 - `Protocol.swift`: packets and video frames
 - `VideoSink.swift`, `Recorder.swift`: playback and recording
 - `FrameDecoder.swift`, `VideoSettings.swift`: VideoToolbox decoder and the Advanced options
+- `PictureInPicture.swift`: floating video window, which keeps the session open in the background
 - `VideoStats.swift`, `StatsOverlay.swift`: Stats for Nerds
 - `AppLog.swift`: the log file shared from About
 

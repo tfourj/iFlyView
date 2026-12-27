@@ -22,7 +22,8 @@ struct ContentView: View {
                 .ignoresSafeArea()
                 .opacity(state == .live ? 1 : 0)
             if state == .live {
-                ViewerView(video: video, isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
+                ViewerView(video: video, pip: video.pip, isSettingsOpen: $isSettingsOpen,
+                           settingsButton: $settingsButton)
                     .transition(.opacity)
             } else {
                 HomeView(state: state, detail: link.detail, isStarting: isStarting,
@@ -39,6 +40,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.35), value: state)
         .animation(.easeInOut(duration: 0.25), value: video.notice)
         .onChange(of: orientation) { orientation.apply() }
+        .onChange(of: link.state) { video.pip.setAutomatic(link.state == .live) }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task {
@@ -196,6 +198,7 @@ struct Wave: View {
 
 struct ViewerView: View {
     @ObservedObject var video: VideoSink
+    @ObservedObject var pip: PictureInPicture
     @Binding var isSettingsOpen: Bool
     @Binding var settingsButton: CGRect
     @AppStorage("fillScreen") private var fillScreen = false
@@ -232,6 +235,18 @@ struct ViewerView: View {
                                 .frame(width: 48, height: 48)
                         }
                         .accessibilityLabel(fillScreen ? "Fit video" : "Fill screen")
+                        if PictureInPicture.isSupported {
+                            Button {
+                                pip.toggle()
+                                touches += 1
+                            } label: {
+                                Image(systemName: pip.isActive ? "pip.exit" : "pip.enter")
+                                    .font(.system(size: 19, weight: .medium))
+                                    .frame(width: 48, height: 48)
+                            }
+                            .disabled(!pip.isPossible && !pip.isActive)
+                            .accessibilityLabel(pip.isActive ? "Stop Picture in Picture" : "Picture in Picture")
+                        }
                         SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
                     }
                     .foregroundStyle(.white)

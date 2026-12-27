@@ -12,6 +12,7 @@ final class VideoSink: ObservableObject {
     @Published var notice: String?
 
     let layer: AVSampleBufferDisplayLayer
+    let pip: PictureInPicture
     let feed = StatsFeed()
     private let renderer: AVSampleBufferVideoRenderer
     private let queue = DispatchQueue(label: "video", qos: .userInteractive)
@@ -32,6 +33,7 @@ final class VideoSink: ObservableObject {
         layer = AVSampleBufferDisplayLayer()
         renderer = layer.sampleBufferRenderer
         layer.videoGravity = .resizeAspect
+        pip = PictureInPicture(layer: layer)
         settingsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: nil
         ) { [weak self] _ in
