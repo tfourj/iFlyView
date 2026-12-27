@@ -17,17 +17,25 @@ The goggles show up as an External Accessory with the protocol `com.dji.logiclin
 does and keeps answering the goggles' identity and heartbeat requests. The goggles then send H.264, which goes straight
 to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen in Settings > Advanced.
 
-- `GogglesLink.swift`: accessory session and registration
-- `Protocol.swift`: packets and video frames
-- `VideoSink.swift`, `Recorder.swift`: playback and recording
-- `VideoView.swift`, `GogglesOutline.swift`: video layer and how it grows out of the goggles outline
-- `FrameDecoder.swift`, `VideoSettings.swift`: VideoToolbox decoder and the Advanced options
-- `PictureInPicture.swift`: floating video window, which keeps the session open in the background
-- `VideoStats.swift`, `StatsOverlay.swift`: Stats for Nerds
-- `AppLog.swift`: the log file shared from About
-- `MockFeed.swift`: drawn video in place of the goggles, only in mockup builds
+In `iFlyView/`:
 
-The app icon is `iFlyView/AppIcon.icon`; open it in Icon Composer to edit it. Its outline, the one on the home
+- `App/`: app start, screen orientation and version
+  - `AppLog.swift`: the log file shared from About
+- `Goggles/`: the USB connection
+  - `GogglesLink.swift`: accessory session and registration
+  - `Protocol.swift`: packets and video frames
+  - `MockFeed.swift`: drawn video in place of the goggles, only in mockup builds
+- `Video/`: what happens to the stream
+  - `VideoSink.swift`, `Recorder.swift`: playback and recording
+  - `FrameDecoder.swift`, `VideoSettings.swift`: VideoToolbox decoder and the Advanced options
+  - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
+  - `VideoStats.swift`: numbers for Stats for Nerds
+- `UI/`: home screen, viewer and settings
+  - `VideoView.swift`, `GogglesOutline.swift`: video layer and how it grows out of the goggles outline
+  - `StatsOverlay.swift`: Stats for Nerds
+- `Resources/`: app icon, assets and privacy manifest
+
+The app icon is `iFlyView/Resources/AppIcon.icon`; open it in Icon Composer to edit it. Its outline, the one on the home
 screen and `GogglesOutline.swift` are written by `design/gen.py`.
 
 `design/mockup.sh` records the README demo in the simulator. It needs `ffmpeg`. To get a video as well:
