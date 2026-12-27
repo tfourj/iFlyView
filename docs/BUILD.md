@@ -1,0 +1,32 @@
+# Building iFlyView
+
+1. Open `iFlyView.xcodeproj` in Xcode 27.3 or later.
+2. Pick your team and bundle ID under Signing & Capabilities. No special entitlement is needed.
+3. Run it on an iPhone or iPad. The simulator can't connect to the goggles.
+
+The goggles take up the phone's only port, so turn on Connect via Network in Xcode's Devices window if you want logs.
+
+If you re-sign the app, keep `UISupportedExternalAccessoryProtocols` in Info.plist. Without it iOS hides the goggles.
+
+## How it works
+
+The goggles show up as an External Accessory with the protocol `com.dji.logiclink`. The app registers the way DJI Fly
+does and keeps answering the goggles' identity and heartbeat requests. The goggles then send H.264, which goes straight
+to `AVSampleBufferDisplayLayer`.
+
+- `GogglesLink.swift`: accessory session and registration
+- `Protocol.swift`: packets and video frames
+- `VideoSink.swift`, `Recorder.swift`: playback and recording
+
+The app icon and the outline on the home screen are drawn by `design/gen.py`.
+
+## Troubleshooting
+
+Long-press the home screen to see the link status.
+
+| Status | Try |
+|---|---|
+| No accessory | Use a cable that carries data, and check that it works with DJI Fly |
+| Session refused | Close DJI Fly and plug the cable in again |
+| Session open, registering | Plug the cable in again. If it stays there, the goggles' firmware may expect a newer app version than the one in `Protocol.swift` |
+| Registered, no video yet | Check that an air unit is linked and the goggles show a picture |
