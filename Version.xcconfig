@@ -1,8 +1,8 @@
 // APP_FINAL controls the version label in About: true omits the build number.
-APP_VERSION = 0.1.0
+APP_VERSION = 1.0.0
 APP_BUILD = 1
 APP_FINAL = false
 
 // Shown in About instead of the values above while APP_VERSION is 100.x (TestFlight).
-DISPLAY_VERSION = 0.1.0
+DISPLAY_VERSION = 1.0.0
 DISPLAY_BUILD = 1
