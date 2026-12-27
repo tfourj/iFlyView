@@ -15,7 +15,7 @@ Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
   </tr>
   <tr>
     <td align="center">
-      <a href="https://testflight.apple.com/join/1w9QsCty">
+      <a href="https://iflyview.com/testflight">
         <img src=".github/assets/testflight_badge.png" alt="Join the beta on TestFlight" width="150" height="48">
       </a>
     </td>
