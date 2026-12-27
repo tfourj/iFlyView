@@ -16,6 +16,10 @@ Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
   <img src=".github/assets/settings.png" alt="iFlyView settings" width="32%">
 </p>
 
+<p align="center">
+  <img src=".github/assets/demo.gif" alt="Live video opening through the goggles outline" width="97%">
+</p>
+
 ## What It Does
 
 - Shows the goggles' picture full screen
