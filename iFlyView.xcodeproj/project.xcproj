@@ -32,6 +32,19 @@
         "compile-sources",
         "frameworks",
         "resources",
+        {
+          "kind": "script",
+          "name": "Write Build Metadata",
+          "input-paths": [
+            "$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+          ],
+          "output-paths": [
+            "$(DERIVED_FILE_DIR)/build_metadata.stamp",
+          ],
+          "run-on-every-build": true,
+          "shell": "/bin/sh",
+          "script": "\"$PROJECT_DIR/scripts/build_metadata.sh\"\n",
+        },
       ],
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
@@ -41,6 +54,7 @@
         "CURRENT_PROJECT_VERSION": "$(APP_BUILD)",
         "DEVELOPMENT_TEAM": "83KL373Z2M",
         "ENABLE_PREVIEWS": "YES",
+        "ENABLE_USER_SCRIPT_SANDBOXING": "NO",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "Info.plist",
         "INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription": "Saves your recordings to Photos.",

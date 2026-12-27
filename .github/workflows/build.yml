@@ -14,28 +14,28 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      # With all tags, so the build knows whether its commit is a release.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Select Xcode
         run: |
           sudo xcode-select -s /Applications/Xcode_27.3.app
           xcodebuild -version
 
-      # A tag sets the version, and About leaves out the build number.
+      # A tag sets the version.
       - name: Read version
         run: |
           version="$(sed -n 's/^APP_VERSION = //p' Version.xcconfig)"
-          final=false
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             version="${GITHUB_REF_NAME#v}"
-            final=true
           fi
           if ! [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
             echo "::error::$version is not a valid app version"
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "FINAL=$final" >> "$GITHUB_ENV"
 
       - name: Build app
         run: |
@@ -47,8 +47,7 @@ jobs:
             -derivedDataPath build/DerivedData \
             ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
-            APP_VERSION="$VERSION" \
-            APP_FINAL="$FINAL"
+            APP_VERSION="$VERSION"
 
       - name: Package IPA
         run: |
