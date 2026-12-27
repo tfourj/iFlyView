@@ -12,6 +12,10 @@ If you re-sign the app, keep `UISupportedExternalAccessoryProtocols` in Info.pli
 
 The version is set in `Version.xcconfig`. About adds the commit to it unless a `v*` tag points at that commit.
 
+`scripts/testflight.sh` archives the next TestFlight build and opens it in Xcode's Organizer, ready to distribute. These
+builds use version 100.0.0, and About shows the version from `Version.xcconfig` instead. The last build number is kept in
+`.testflight-build`, which is not in git.
+
 Pushing a tag like `v1.0.0` builds an unsigned IPA of that version on GitHub Actions. Download it from the run's artifacts.
 
 ## How it works
