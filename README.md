@@ -36,6 +36,11 @@ Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
 Tap the screen to show the controls and settings. If it stays on "Waiting for Video", see
 [docs/BUILD.md](docs/BUILD.md#troubleshooting).
 
+## Compatibility
+
+Made for DJI Goggles 3 over USB. Wi-Fi is experimental. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for devices
+and features.
+
 ## Building
 
 Needs Xcode 27.3 and a device on iOS 18 or later. See [docs/BUILD.md](docs/BUILD.md).
