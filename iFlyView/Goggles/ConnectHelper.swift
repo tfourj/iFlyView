@@ -31,6 +31,8 @@ final class ConnectHelper: NSObject, ObservableObject {
     private var timeout: Timer?
     private var questions: Timer?
     private var isSearching = false
+    /// The network joined last, to go back to it without pairing. Only kept until the app quits.
+    private var known: (goggles: UUID, network: String, password: String)?
 
     /// Bluetooth is only used, and its permission only asked for, once this is turned on.
     func setSearching(_ isOn: Bool) {
@@ -168,6 +170,7 @@ final class ConnectHelper: NSObject, ObservableObject {
             AppLog.write("Can't join: \(error.localizedDescription)")
             return set(.manual(name: network, password: password))
         }
+        if let goggles { known = (goggles.identifier, network, password) }
         joins += 1
         // iOS also reports success if the network was out of reach. The search ends once the link is up.
         expire(after: 20, "No live view on the goggles' Wi-Fi")
@@ -198,7 +201,14 @@ extension ConnectHelper: CBCentralManagerDelegate, CBPeripheralDelegate {
         central.stopScan()
         goggles = peripheral
         name = localName ?? "DJI Goggles 3"
-        set(.found)
+        // iOS may have left the goggles' Wi-Fi for one with internet.
+        if let known, known.goggles == peripheral.identifier {
+            AppLog.write("Going back to the goggles' Wi-Fi")
+            self.known = nil      // if this fails, pair again
+            join(known.network, known.password)
+        } else {
+            set(.found)
+        }
     }
 
     /// DJI's maker ID, then the product. 0x51 is the Goggles 3.
