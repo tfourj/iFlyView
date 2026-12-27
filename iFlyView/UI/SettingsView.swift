@@ -195,6 +195,13 @@ private struct SettingsContent: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
+                Text("Orientation")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                OrientationPicker(selection: $orientation)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Connection")
                     Spacer()
@@ -206,13 +213,6 @@ private struct SettingsContent: View {
                     ForEach(LinkSource.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Orientation")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                OrientationPicker(selection: $orientation)
             }
 
             VStack(spacing: 0) {
