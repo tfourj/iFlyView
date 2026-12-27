@@ -15,11 +15,13 @@ The version and build number are set in `Version.xcconfig`. TestFlight builds us
 
 The goggles show up as an External Accessory with the protocol `com.dji.logiclink`. The app registers the way DJI Fly
 does and keeps answering the goggles' identity and heartbeat requests. The goggles then send H.264, which goes straight
-to `AVSampleBufferDisplayLayer`.
+to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen in Settings > Advanced.
 
 - `GogglesLink.swift`: accessory session and registration
 - `Protocol.swift`: packets and video frames
 - `VideoSink.swift`, `Recorder.swift`: playback and recording
+- `FrameDecoder.swift`, `VideoSettings.swift`: VideoToolbox decoder and the Advanced options
+- `VideoStats.swift`, `StatsOverlay.swift`: Stats for Nerds
 - `AppLog.swift`: the log file shared from About
 
 The app icon is `iFlyView/AppIcon.icon`; open it in Icon Composer to edit it. Its outline and the one on the home

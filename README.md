@@ -21,6 +21,7 @@ Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
 - Shows the goggles' picture full screen
 - Records the original H.264 stream to Photos, without re-encoding
 - Locks to landscape, portrait or follows the device
+- Optional VideoToolbox decoder, smooth playback and live stream stats
 
 ## Usage
 
