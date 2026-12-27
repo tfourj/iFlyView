@@ -54,13 +54,20 @@ struct WindowStatus {
 /// Puts one stream from the goggles back in order and asks again for what is missing.
 struct WifiReceiver {
     private static let mask: UInt16 = 0x1FFF
+    /// Status packets can overtake packets that are still on their way. What they say counts after this many seconds
+    /// without a packet.
+    private static let patience = 0.03
     private let window: UInt16
     private var delivered: UInt16
     private var newest: UInt16
     /// Packet number and how many times it is known to have been lost.
     private var missing: [(number: UInt16, losses: UInt8)] = []
     private var early: [UInt16: [UInt8]] = [:]
+    private var lastStatus = 0.0
+    private var quiet = 0.0
     private(set) var lost = 0
+    /// Packets that arrived although they were already here.
+    private(set) var repeated = 0
     /// Whether later packets are held back by a missing one.
     var isWaiting: Bool { !early.isEmpty }
 
@@ -73,7 +80,10 @@ struct WifiReceiver {
     /// Returns the packets that are now next in order.
     mutating func receive(_ packet: [UInt8], sequence: UInt16, status: WindowStatus) -> [[UInt8]] {
         let number = sequence >> 3
-        if isInWindow(number), early[number] == nil {
+        quiet = 0
+        if !isInWindow(number) || early[number] != nil {
+            repeated += 1
+        } else {
             extend(to: number)
             missing.removeAll { $0.number == number }
             early[number] = packet
@@ -87,7 +97,16 @@ struct WifiReceiver {
         return ready
     }
 
-    mutating func update(_ status: WindowStatus) {
+    /// Takes a status that came on its own, at a time in seconds. It is only needed when the last packets were lost,
+    /// because every packet carries one too.
+    mutating func update(_ status: WindowStatus, at now: Double) {
+        // A long silence says nothing about the packets, so it counts as one status interval.
+        quiet += min(now - lastStatus, 0.01)
+        lastStatus = now
+        if quiet >= Self.patience { update(status) }
+    }
+
+    private mutating func update(_ status: WindowStatus) {
         if isInWindow(status.lastSent) { extend(to: status.lastSent) }
         for round in 1...2 {
             guard let resent = status.lastResent(round: round) else { continue }

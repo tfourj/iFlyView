@@ -221,8 +221,8 @@ final class WifiWorker: LinkWorker {
     private func handleStatus(_ packet: [UInt8]) {
         guard packet.count >= 34, let video = WindowStatus(packet, at: 8), let files = WindowStatus(packet, at: 16)
         else { return }
-        stream.update(video)
-        download.update(files)
+        stream.update(video, at: Self.now)
+        download.update(files, at: Self.now)
         sender.acknowledge(packet.word(at: 24))
         let messages = 32 + (Int(packet.word(at: 28)) + 3) / 4 + 2
         guard packet.count > messages else { return }
@@ -272,7 +272,7 @@ final class WifiWorker: LinkWorker {
     private func report() {
         let counts = """
             frames \(frames), keyframes \(keyframes), packets \(videoPackets), gaps \(stream.lost), \
-            control \(controlFrames)
+            repeats \(stream.repeated), control \(controlFrames)
             """
         if ticks % 500 == 0 {
             let seconds = Date().timeIntervalSince(reported.time)
