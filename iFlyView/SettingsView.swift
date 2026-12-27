@@ -20,6 +20,8 @@ struct SettingsButton: View {
     }
 }
 
+private enum SettingsPage { case main, advanced, about }
+
 /// The settings card. It grows from the button's frame and shrinks back into it.
 struct SettingsOverlay: View {
     /// The button, in global coordinates.
@@ -29,7 +31,7 @@ struct SettingsOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
     @State private var contentHeight: CGFloat = 0
-    @State private var showsAbout = false
+    @State private var page = SettingsPage.main
 
     private static let margin: CGFloat = 12
     private static let maxWidth: CGFloat = 380
@@ -80,13 +82,13 @@ struct SettingsOverlay: View {
         }
     }
 
-    private func show(about: Bool) {
-        withAnimation(animation) { showsAbout = about }
+    private func show(_ new: SettingsPage) {
+        withAnimation(animation) { page = new }
     }
 
-    /// Follows the page that is shown. The other one can still be on its way out.
-    private func resize(to height: CGFloat, about: Bool) {
-        guard about == showsAbout else { return }
+    /// Follows the page that is shown. Another one can still be on its way out.
+    private func resize(to height: CGFloat, for sender: SettingsPage) {
+        guard sender == page else { return }
         if isExpanded {
             withAnimation(animation) { contentHeight = height }
         } else {
@@ -115,14 +117,19 @@ struct SettingsOverlay: View {
         ZStack {
             ScrollView {
                 ZStack(alignment: .top) {
-                    if showsAbout {
-                        AboutView(back: { show(about: false) }, close: close)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0, about: true) }
-                            .transition(pageTransition(from: .trailing))
-                    } else {
-                        SettingsContent(showAbout: { show(about: true) }, close: close)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0, about: false) }
+                    switch page {
+                    case .main:
+                        SettingsContent(show: show, close: close)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0, for: .main) }
                             .transition(pageTransition(from: .leading))
+                    case .advanced:
+                        AdvancedView(back: { show(.main) }, close: close)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0, for: .advanced) }
+                            .transition(pageTransition(from: .trailing))
+                    case .about:
+                        AboutView(back: { show(.main) }, close: close)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0, for: .about) }
+                            .transition(pageTransition(from: .trailing))
                     }
                 }
             }
@@ -164,7 +171,7 @@ struct CardButton: View {
 }
 
 private struct SettingsContent: View {
-    let showAbout: () -> Void
+    let show: (SettingsPage) -> Void
     let close: () -> Void
     @AppStorage(ScreenOrientation.key) private var orientation = ScreenOrientation.landscape
     @AppStorage("fillScreen") private var fillScreen = false
@@ -175,7 +182,7 @@ private struct SettingsContent: View {
                 Text("Settings").font(.title3.weight(.semibold))
                 Spacer()
                 HStack(spacing: 12) {
-                    CardButton(symbol: "info", label: "About", action: showAbout)
+                    CardButton(symbol: "info", label: "About", action: { show(.about) })
                     CardButton(symbol: "xmark", label: "Close", action: close)
                 }
             }
@@ -187,11 +194,25 @@ private struct SettingsContent: View {
                 OrientationPicker(selection: $orientation)
             }
 
-            Toggle("Fill Screen", isOn: $fillScreen)
-                .tint(.green)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            VStack(spacing: 0) {
+                Toggle("Fill Screen", isOn: $fillScreen)
+                    .tint(.green)
+                    .padding(.vertical, 11)
+                Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+                Button { show(.advanced) } label: {
+                    HStack {
+                        Text("Advanced")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 13)
+                    .contentShape(Rectangle())
+                }
+            }
+            .padding(.horizontal, 14)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .foregroundStyle(.white)
         .buttonStyle(.plain)
