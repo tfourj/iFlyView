@@ -8,6 +8,25 @@ Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
 
 </div>
 
+<table align="center">
+  <tr>
+    <th>TestFlight</th>
+    <th>.ipa</th>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="https://testflight.apple.com/join/1w9QsCty">
+        <img src=".github/assets/testflight_badge.png" alt="Join the beta on TestFlight" width="150" height="48">
+      </a>
+    </td>
+    <td align="center">
+      <a href="https://github.com/tfourj/iFlyView/releases/latest">
+        <img src=".github/assets/ipa_badge.png" alt="Download .ipa" width="150" height="48">
+      </a>
+    </td>
+  </tr>
+</table>
+
 ## App Screenshots
 
 <p align="center">
@@ -35,10 +54,6 @@ Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
 - Records the original H.264 stream to Photos, without re-encoding
 - Locks to landscape, portrait or follows the device
 - Optional VideoToolbox decoder, smooth playback and live stream stats
-
-## Install
-
-Join the beta on [TestFlight](https://testflight.apple.com/join/1w9QsCty).
 
 ## Usage
 
