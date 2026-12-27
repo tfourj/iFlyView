@@ -24,13 +24,13 @@ def edge(r):   # the outline moved out (r > 0) or in (r < 0)
     return 'M'+' L'.join(f'{x:.2f} {y:.2f}' for x,y in out)+' Z'
 side=1 if sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(pts,pts[1:]+pts[:1]))>0 else -1
 # Icon Composer leaves seams in strokes, so the icon gets a filled ring
-open('../iFlyView/AppIcon.icon/Assets/Outline.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><path fill-rule="evenodd" d="{edge(13)} {edge(-13)}"/></svg>\n')
+open('../iFlyView/Resources/AppIcon.icon/Assets/Outline.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><path fill-rule="evenodd" d="{edge(13)} {edge(-13)}"/></svg>\n')
 w,h=x1-x0+30,y1-y0+30
 open('glyph.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="{240*h/w:.1f}" viewBox="{512-w/2:.1f} {512-h/2:.1f} {w:.1f} {h:.1f}">{path(12)}</svg>\n')
 # the same outline as numbers, for the window that the video appears in
 rows=[f'{x:.1f}, {y:.1f}' for x,y in pts]
 rows=',\n        '.join(', '.join(rows[i:i+6]) for i in range(0,len(rows),6))
-open('../iFlyView/GogglesOutline.swift','w').write(f'''import CoreGraphics
+open('../iFlyView/UI/GogglesOutline.swift','w').write(f'''import CoreGraphics
 
 /// The outline of the goggles. Written by design/gen.py, like the Goggles image.
 enum GogglesOutline {{
