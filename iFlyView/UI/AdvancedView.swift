@@ -8,6 +8,7 @@ struct AdvancedView: View {
     @AppStorage(WifiSettings.windowKey) private var window = WifiSettings().window
     @AppStorage(WifiSettings.packetsPerAckKey) private var packetsPerAck = WifiSettings().packetsPerAck
     @AppStorage(WifiSettings.patienceKey) private var patience = WifiSettings().patience
+    @AppStorage(WifiSettings.resendsKey) private var resends = WifiSettings().resends
     @AppStorage(VideoSettings.decoderKey) private var decoder = VideoDecoder.automatic
     @AppStorage(VideoSettings.smoothingKey) private var isSmooth = false
     @AppStorage(VideoSettings.statsKey) private var showsStats = false
@@ -55,12 +56,16 @@ struct AdvancedView: View {
         .padding(18)
     }
 
+    private var tuning: WifiSettings {
+        WifiSettings(window: window, packetsPerAck: packetsPerAck, patience: patience, resends: resends)
+    }
+
     private var wifiTuning: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Wi-Fi Tuning").foregroundStyle(.secondary)
                 Spacer()
-                if WifiSettings(window: window, packetsPerAck: packetsPerAck, patience: patience) != WifiSettings() {
+                if tuning != WifiSettings() {
                     Button("Reset", action: resetWifi)
                 }
             }
@@ -70,7 +75,18 @@ struct AdvancedView: View {
                 Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
                 choice("Confirm Every", $packetsPerAck, WifiSettings.ackSteps) { "\($0) packets" }
                 Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+                Toggle(isOn: $resends) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Resend Lost Packets")
+                        note("Off avoids waiting, but the picture breaks up")
+                    }
+                }
+                .tint(.green)
+                .padding(.vertical, 11)
+                Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
                 choice("Wait Before Resend", $patience, WifiSettings.patienceSteps) { "\($0) ms" }
+                    .disabled(!resends)
+                    .opacity(resends ? 1 : 0.4)
             }
             .padding(.horizontal, 14)
             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -82,6 +98,7 @@ struct AdvancedView: View {
         window = standard.window
         packetsPerAck = standard.packetsPerAck
         patience = standard.patience
+        resends = standard.resends
     }
 
     private func choice(_ title: String, _ selection: Binding<Int>, _ values: [Int], note text: String? = nil,
