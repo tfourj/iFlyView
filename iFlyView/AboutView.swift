@@ -9,8 +9,12 @@ struct AboutView: View {
 
     private static let version: String = {
         let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info["CFBundleVersion"] as? String ?? "?"
+        var version = info["CFBundleShortVersionString"] as? String ?? "?"
+        var build = info["CFBundleVersion"] as? String ?? "?"
+        if version.hasPrefix("100.") {      // TestFlight builds
+            version = info["DISPLAY_VERSION"] as? String ?? version
+            build = info["DISPLAY_BUILD"] as? String ?? build
+        }
         let isFinal = (info["APP_FINAL"] as? String)?.lowercased() == "true"
         return isFinal ? "v\(version)" : "v\(version) (\(build))"
     }()

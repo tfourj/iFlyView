@@ -4,6 +4,10 @@
 <dict>
 	<key>APP_FINAL</key>
 	<string>$(APP_FINAL)</string>
+	<key>DISPLAY_BUILD</key>
+	<string>$(DISPLAY_BUILD)</string>
+	<key>DISPLAY_VERSION</key>
+	<string>$(DISPLAY_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

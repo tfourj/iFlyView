@@ -8,7 +8,8 @@ The goggles take up the phone's only port, so turn on Connect via Network in Xco
 
 If you re-sign the app, keep `UISupportedExternalAccessoryProtocols` in Info.plist. Without it iOS hides the goggles.
 
-The version and build number are set in `Version.xcconfig`.
+The version and build number are set in `Version.xcconfig`. TestFlight builds use version 100.0.0, and About shows
+`DISPLAY_VERSION` and `DISPLAY_BUILD` instead.
 
 ## How it works
 
