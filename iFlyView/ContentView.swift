@@ -58,8 +58,9 @@ struct ContentView: View {
         withAnimation(.easeOut(duration: 0.4)) { isOutlineShown = true }
         try? await Task.sleep(for: .seconds(1))
         if outlineAngle != 0 {
-            withAnimation(.spring(duration: 0.75, bounce: 0.12)) { outlineAngle = 0 }
-            try? await Task.sleep(for: .seconds(0.75))
+            // Starts gently, speeds up, then lands softly.
+            withAnimation(.timingCurve(0.7, 0, 0.2, 1, duration: 1.8)) { outlineAngle = 0 }
+            try? await Task.sleep(for: .seconds(1.65))
         }
         withAnimation(.smooth(duration: 0.6)) { isStarting = false }
     }
