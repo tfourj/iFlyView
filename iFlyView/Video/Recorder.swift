@@ -6,6 +6,8 @@ import Photos
 final class Recorder {
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
+    /// Nothing is written before the first keyframe.
+    var needsKeyframe: Bool { writer == nil }
 
     func append(_ sample: CMSampleBuffer, format: CMVideoFormatDescription, isKeyframe: Bool) {
         if writer == nil {

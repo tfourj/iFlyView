@@ -26,7 +26,7 @@
 |---|:---:|:---:|
 | Live view | ✅ | ⚠️ |
 | Connect helper over Bluetooth | ❌ | ⚠️ |
-| Recording | ✅ | ❌ |
+| Recording | ✅ | ⚠️ |
 | Picture in Picture | ✅ | ⚠️ |
 | VideoToolbox decoder | ✅ | ⚠️ |
 | Smooth Playback | ✅ | ⚠️ |

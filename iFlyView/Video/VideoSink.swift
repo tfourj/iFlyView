@@ -170,21 +170,37 @@ final class VideoSink: ObservableObject {
 
         if let sps, let pps, [sps, pps] != parameterSets { updateFormat(sps, pps) }
         guard !avcc.isEmpty, let format else { return }
-        if needsKeyframe, makesKeyframe, !isKeyframe { insertKeyframe(before: unit, arrival: arrival) }
+        if makesKeyframe, !isKeyframe {
+            if needsKeyframe { insertKeyframe(before: unit, arrival: arrival) }
+            // Only for the file, so that the picture on screen stays as it is.
+            if let recorder, recorder.needsKeyframe { startRecorder(recorder, before: unit, arrival: arrival) }
+        }
         play(avcc, format, isKeyframe: isKeyframe, size: unit.count, arrival: arrival)
     }
 
     private func insertKeyframe(before unit: [UInt8], arrival: CMTime) {
-        guard let format, parameterSets.count == 2,
-              let picture = StartPicture(sps: parameterSets[0], pps: parameterSets[1]),
-              let slice = splitNALs(unit).first(where: { ($0.first ?? 0) & 0x1F == 1 }), picture.canPrecede(slice)
-        else { return }
+        guard let format, let keyframe = makeKeyframe(before: unit) else { return }
         AppLog.write("Starting without a keyframe")
-        let nal = picture.keyframe()
-        // Slightly earlier, so that the two frames don't share a time.
-        let time = CMTimeSubtract(arrival, CMTime(value: 1, timescale: 1000))
-        play(lengthPrefixed(nal[...]), format, isKeyframe: true, size: nal.count, arrival: time)
+        play(keyframe, format, isKeyframe: true, size: keyframe.count, arrival: justBefore(arrival))
     }
+
+    private func startRecorder(_ recorder: Recorder, before unit: [UInt8], arrival: CMTime) {
+        guard let format, let keyframe = makeKeyframe(before: unit),
+              let sample = makeSample(keyframe, format, true, time: justBefore(arrival)) else { return }
+        AppLog.write("Recording without a keyframe")
+        recorder.append(sample, format: format, isKeyframe: true)
+    }
+
+    /// A gray keyframe. Nil if this frame can't follow one, which is possible about twice a second.
+    private func makeKeyframe(before unit: [UInt8]) -> [UInt8]? {
+        guard parameterSets.count == 2, let picture = StartPicture(sps: parameterSets[0], pps: parameterSets[1]),
+              let slice = splitNALs(unit).first(where: { ($0.first ?? 0) & 0x1F == 1 }), picture.canPrecede(slice)
+        else { return nil }
+        return lengthPrefixed(picture.keyframe()[...])
+    }
+
+    /// Two frames can't share a time.
+    private func justBefore(_ time: CMTime) -> CMTime { CMTimeSubtract(time, CMTime(value: 1, timescale: 1000)) }
 
     private func lengthPrefixed(_ nal: ArraySlice<UInt8>) -> [UInt8] {
         let n = UInt32(nal.count)
