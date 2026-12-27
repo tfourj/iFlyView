@@ -157,6 +157,7 @@ struct ViewerView: View {
     @Binding var isSettingsOpen: Bool
     @Binding var settingsButton: CGRect
     @AppStorage("fillScreen") private var fillScreen = false
+    @AppStorage(VideoSettings.statsKey) private var showsStats = false
     @State private var showControls = true
     @State private var touches = 0
 
@@ -199,6 +200,13 @@ struct ViewerView: View {
                 }
             }
             .padding(.vertical, 16)
+        }
+        .overlay(alignment: .topLeading) {
+            if showsStats {
+                StatsOverlay(feed: video.feed)
+                    .padding(12)
+                    .padding(.top, isRecording ? 44 : 0)    // below the recording time
+            }
         }
         .animation(.easeInOut(duration: 0.25), value: showControls)
         .onAppear { applyFill() }
