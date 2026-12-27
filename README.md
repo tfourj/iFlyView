@@ -39,4 +39,8 @@ Needs Xcode 27.3 and a device on iOS 18 or later. See [docs/BUILD.md](docs/BUILD
 
 - [third-eye](https://github.com/wllm-rbnt/third-eye) by William Robinet, for the USB protocol
 
+## License
+
+This project is licensed under the GPLv3 - see the [License](LICENSE) file for details.
+
 Not affiliated with DJI.
