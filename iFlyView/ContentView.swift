@@ -5,21 +5,25 @@ struct ContentView: View {
     @ObservedObject var link: GogglesLink
     @ObservedObject var video: VideoSink
     @AppStorage(ScreenOrientation.key) private var orientation = ScreenOrientation.landscape
+    @State private var isStarting = true
     @State private var isSettingsOpen = false
     @State private var settingsButton = CGRect.zero
+
+    /// The splash is the home screen as it looks when not connected, whatever the link is doing.
+    private var state: LinkState { isStarting ? .disconnected : link.state }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoView(layer: video.layer)
                 .ignoresSafeArea()
-                .opacity(link.state == .live ? 1 : 0)
-            if link.state == .live {
+                .opacity(state == .live ? 1 : 0)
+            if state == .live {
                 ViewerView(video: video, isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
                     .transition(.opacity)
             } else {
-                HomeView(state: link.state, detail: link.detail, isSettingsOpen: $isSettingsOpen,
-                         settingsButton: $settingsButton)
+                HomeView(state: state, detail: link.detail, isStarting: isStarting,
+                         isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
                     .transition(.opacity)
             }
             if isSettingsOpen {
@@ -28,11 +32,19 @@ struct ContentView: View {
             }
             if let notice = video.notice { Toast(text: notice) }
         }
-        .animation(.easeInOut(duration: 0.35), value: link.state)
+        .animation(.easeInOut(duration: 0.35), value: state)
+        .animation(.easeInOut(duration: 0.35), value: isStarting)
         .animation(.easeInOut(duration: 0.25), value: video.notice)
         .onChange(of: orientation) { orientation.apply() }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
+        .task {
+            guard isStarting else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            ScreenOrientation.release()
+            try? await Task.sleep(for: .seconds(0.5))    // the turn
+            isStarting = false
+        }
         .task(id: video.notice) {
             guard video.notice != nil else { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -46,6 +58,7 @@ struct ContentView: View {
 struct HomeView: View {
     let state: LinkState
     let detail: String
+    let isStarting: Bool
     @Binding var isSettingsOpen: Bool
     @Binding var settingsButton: CGRect
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -80,6 +93,7 @@ struct HomeView: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            .opacity(isStarting ? 0 : 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) {
@@ -95,12 +109,13 @@ struct HomeView: View {
         .onTapGesture { showControls.toggle(); touches += 1 }
         .onLongPressGesture { showDetail.toggle() }
         .overlay(alignment: .topTrailing) {
-            if showControls || isSettingsOpen || voiceOver {
+            if !isStarting, showControls || isSettingsOpen || voiceOver {
                 SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
                     .padding(8)
                     .transition(.opacity)
             }
         }
+        .allowsHitTesting(!isStarting)
         .animation(.easeInOut(duration: 0.25), value: showControls)
         .onChange(of: isSettingsOpen) { showControls = true; touches += 1 }
         .task(id: touches) {
@@ -133,12 +148,13 @@ struct HomeView: View {
 /// A soft band of light that moves from left to right, again and again.
 struct Wave: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = Date.now
     private static let period = 2.6
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { context in
             GeometryReader { proxy in
-                let time = context.date.timeIntervalSinceReferenceDate
+                let time = max(0, context.date.timeIntervalSince(start))
                 let progress = time.truncatingRemainder(dividingBy: Self.period) / Self.period
                 let band = proxy.size.width * 0.8
                 LinearGradient(colors: [.clear, .white, .clear], startPoint: .leading, endPoint: .trailing)
