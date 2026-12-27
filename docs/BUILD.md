@@ -22,9 +22,10 @@ artifacts.
 
 ## How it works
 
-The goggles show up as an External Accessory with the protocol `com.dji.logiclink`. The app registers the way DJI Fly
-does and keeps answering the goggles' identity and heartbeat requests. The goggles then send H.264, which goes straight
-to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen in Settings > Advanced.
+The goggles show up as an External Accessory with the protocol `com.dji.logiclink`. The app also tries DJI Fly's other
+protocols, for goggles that don't offer that one or don't answer on it. It registers the way DJI Fly does and keeps
+answering the goggles' identity and heartbeat requests. The goggles then send H.264, which goes straight to
+`AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen in Settings > Advanced.
 
 Over Wi-Fi (experimental) the goggles send the same kind of video from `192.168.2.1`, UDP port 9003, as numbered packets
 that the app acknowledges. This video has no keyframes, which iOS needs to start, so the app makes a gray one and the

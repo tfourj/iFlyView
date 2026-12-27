@@ -38,6 +38,6 @@
 
 | Connection | Protocol |
 |---|---|
-| USB | External Accessory, `com.dji.logiclink` |
+| USB | External Accessory, `com.dji.logiclink`. Untested: `common`, `video`, `protocol` and `fly` |
 | Wi-Fi | UDP port 9003 at `192.168.2.1` |
 | Connect helper | Bluetooth LE service `FFF0` |
