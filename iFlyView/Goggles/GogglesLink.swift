@@ -98,6 +98,13 @@ final class GogglesLink: ObservableObject {
         connect()
     }
 
+    /// Call when the phone has joined the goggles' Wi-Fi, to not wait for the next try.
+    func wifiJoined() {
+        guard source == .wifi, state == .disconnected else { return }
+        disconnect("Looking for goggles on Wi-Fi")
+        connect()
+    }
+
     private func accessoriesChanged() {
         guard source == .usb else { return }
         if findGoggles() != nil { connect(); return }
