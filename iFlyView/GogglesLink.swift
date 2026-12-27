@@ -1,6 +1,7 @@
 import Combine
 import ExternalAccessory
 import Foundation
+import UIKit
 
 enum LinkState { case disconnected, connecting, connected, live }
 
@@ -27,6 +28,7 @@ final class GogglesLink: ObservableObject {
             })
         }
         EAAccessoryManager.shared().registerForLocalNotifications()
+        video.pip.onStop = { [weak self] in self?.suspendUnlessWatched() }
     }
 
     func resume() {
@@ -35,8 +37,31 @@ final class GogglesLink: ObservableObject {
         connect()
     }
 
-    func suspend() {
+    /// The app was left. Keeps the session if the video goes on in Picture in Picture.
+    func enterBackground() {
         AppLog.write("App in background")
+        if video.pip.isActive { return }
+        // The window may open just after the app is left.
+        if state == .live, video.pip.isPossible { suspendUnlessWatched() } else { suspend() }
+    }
+
+    private func suspendUnlessWatched() {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let endTask = {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "Wait for PiP", expirationHandler: endTask)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if UIApplication.shared.applicationState == .background, !self.video.pip.isActive { self.suspend() }
+            endTask()
+        }
+    }
+
+    private func suspend() {
+        guard isActive else { return }
+        AppLog.write("Link closed in background")
         isActive = false
         video.stopRecording()
         worker?.cancel()
