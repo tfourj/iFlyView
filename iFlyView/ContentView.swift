@@ -5,7 +5,10 @@ struct ContentView: View {
     @ObservedObject var link: GogglesLink
     @ObservedObject var video: VideoSink
     @AppStorage(ScreenOrientation.key) private var orientation = ScreenOrientation.landscape
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isStarting = true
+    @State private var isOutlineShown = false
+    @State private var outlineAngle = 0.0
     @State private var isSettingsOpen = false
     @State private var settingsButton = CGRect.zero
 
@@ -23,6 +26,7 @@ struct ContentView: View {
                     .transition(.opacity)
             } else {
                 HomeView(state: state, detail: link.detail, isStarting: isStarting,
+                         isOutlineShown: isOutlineShown, outlineAngle: outlineAngle,
                          isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
                     .transition(.opacity)
             }
@@ -33,23 +37,31 @@ struct ContentView: View {
             if let notice = video.notice { Toast(text: notice) }
         }
         .animation(.easeInOut(duration: 0.35), value: state)
-        .animation(.easeInOut(duration: 0.35), value: isStarting)
         .animation(.easeInOut(duration: 0.25), value: video.notice)
         .onChange(of: orientation) { orientation.apply() }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task {
-            guard isStarting else { return }
-            try? await Task.sleep(for: .seconds(1.2))
-            ScreenOrientation.release()
-            try? await Task.sleep(for: .seconds(0.5))    // the turn
-            isStarting = false
+            if isStarting { await showSplash() }
         }
         .task(id: video.notice) {
             guard video.notice != nil else { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             if !Task.isCancelled { video.notice = nil }
         }
+    }
+
+    /// Turns the screen while it is still black, then turns the outline from how the phone is held to match.
+    private func showSplash() async {
+        let turned = await ScreenOrientation.release()
+        outlineAngle = reduceMotion ? 0 : -turned
+        withAnimation(.easeOut(duration: 0.4)) { isOutlineShown = true }
+        try? await Task.sleep(for: .seconds(1))
+        if outlineAngle != 0 {
+            withAnimation(.spring(duration: 0.75, bounce: 0.12)) { outlineAngle = 0 }
+            try? await Task.sleep(for: .seconds(0.75))
+        }
+        withAnimation(.smooth(duration: 0.6)) { isStarting = false }
     }
 }
 
@@ -59,6 +71,8 @@ struct HomeView: View {
     let state: LinkState
     let detail: String
     let isStarting: Bool
+    let isOutlineShown: Bool
+    let outlineAngle: Double
     @Binding var isSettingsOpen: Bool
     @Binding var settingsButton: CGRect
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -77,52 +91,61 @@ struct HomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 40) {
-            outline.accessibilityHidden(true)
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
-                    if isConnected { Circle().fill(.green).frame(width: 8, height: 8) }
-                    Text(title)
-                        .font(.title3.weight(.medium))
-                        .foregroundStyle(isConnected ? Color.white : Color.secondary)
-                }
-                if isConnected {
-                    Text("Waiting for Video")
-                        .font(.subheadline)
+        content
+            .rotationEffect(.degrees(outlineAngle))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+            .overlay(alignment: .bottom) {
+                if showDetail {
+                    Text(detail)
+                        .font(.footnote.monospaced())
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding()
                 }
             }
-            .accessibilityElement(children: .combine)
-            .opacity(isStarting ? 0 : 1)
+            .contentShape(Rectangle())
+            .onTapGesture { showControls.toggle(); touches += 1 }
+            .onLongPressGesture { showDetail.toggle() }
+            .overlay(alignment: .topTrailing) {
+                if !isStarting, showControls || isSettingsOpen || voiceOver {
+                    SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
+                        .padding(8)
+                        .transition(.opacity)
+                }
+            }
+            .allowsHitTesting(!isStarting)
+            .animation(.easeInOut(duration: 0.25), value: showControls)
+            .onChange(of: isSettingsOpen) { showControls = true; touches += 1 }
+            .task(id: touches) {
+                guard showControls, !isSettingsOpen else { return }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if !Task.isCancelled { showControls = false }
+            }
+    }
+
+    private var content: some View {
+        VStack(spacing: 40) {
+            outline.accessibilityHidden(true).opacity(isOutlineShown ? 1 : 0)
+            if !isStarting { status.transition(.opacity) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottom) {
-            if showDetail {
-                Text(detail)
-                    .font(.footnote.monospaced())
+    }
+
+    private var status: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                if isConnected { Circle().fill(.green).frame(width: 8, height: 8) }
+                Text(title)
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(isConnected ? Color.white : Color.secondary)
+            }
+            if isConnected {
+                Text("Waiting for Video")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding()
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { showControls.toggle(); touches += 1 }
-        .onLongPressGesture { showDetail.toggle() }
-        .overlay(alignment: .topTrailing) {
-            if !isStarting, showControls || isSettingsOpen || voiceOver {
-                SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
-                    .padding(8)
-                    .transition(.opacity)
-            }
-        }
-        .allowsHitTesting(!isStarting)
-        .animation(.easeInOut(duration: 0.25), value: showControls)
-        .onChange(of: isSettingsOpen) { showControls = true; touches += 1 }
-        .task(id: touches) {
-            guard showControls, !isSettingsOpen else { return }
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            if !Task.isCancelled { showControls = false }
-        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var outline: some View {
@@ -132,7 +155,9 @@ struct HomeView: View {
             .frame(width: 220)
             .foregroundStyle(.white)
         if state == .disconnected {
-            image.opacity(0.25).overlay { image.mask { Wave() } }
+            image.opacity(0.25).overlay {
+                if isOutlineShown { image.mask { Wave() } }
+            }
         } else if state == .connecting {
             image.phaseAnimator([0.35, 1.0]) { view, opacity in
                 view.opacity(opacity)
