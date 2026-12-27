@@ -29,6 +29,7 @@ struct SettingsOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
     @State private var contentHeight: CGFloat = 0
+    @State private var showsAbout = false
 
     private static let margin: CGFloat = 12
     private static let maxWidth: CGFloat = 380
@@ -79,6 +80,24 @@ struct SettingsOverlay: View {
         }
     }
 
+    private func show(about: Bool) {
+        withAnimation(animation) { showsAbout = about }
+    }
+
+    /// Follows the page that is shown. The other one can still be on its way out.
+    private func resize(to height: CGFloat, about: Bool) {
+        guard about == showsAbout else { return }
+        if isExpanded {
+            withAnimation(animation) { contentHeight = height }
+        } else {
+            contentHeight = height
+        }
+    }
+
+    private func pageTransition(from edge: Edge) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
+    }
+
     /// Next to the button: the nearer the button is to an edge, the more the card lines up with that edge.
     private func cardFrame(from button: CGRect, in space: CGSize) -> CGRect {
         let width = max(0, min(Self.maxWidth, space.width - 2 * Self.margin))
@@ -95,8 +114,17 @@ struct SettingsOverlay: View {
     private func card(size: CGSize, isLarge: Bool) -> some View {
         ZStack {
             ScrollView {
-                SettingsContent(close: close)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                ZStack(alignment: .top) {
+                    if showsAbout {
+                        AboutView(back: { show(about: false) }, close: close)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0, about: true) }
+                            .transition(pageTransition(from: .trailing))
+                    } else {
+                        SettingsContent(showAbout: { show(about: true) }, close: close)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0, about: false) }
+                            .transition(pageTransition(from: .leading))
+                    }
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(width: size.width, height: size.height)
@@ -114,7 +142,29 @@ struct SettingsOverlay: View {
     }
 }
 
+/// A small round button in the card's top row.
+struct CardButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 32, height: 32)
+                .background(.white.opacity(0.1), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .padding(-6)
+        .accessibilityLabel(label)
+    }
+}
+
 private struct SettingsContent: View {
+    let showAbout: () -> Void
     let close: () -> Void
     @AppStorage(ScreenOrientation.key) private var orientation = ScreenOrientation.landscape
     @AppStorage("fillScreen") private var fillScreen = false
@@ -124,17 +174,10 @@ private struct SettingsContent: View {
             HStack {
                 Text("Settings").font(.title3.weight(.semibold))
                 Spacer()
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                        .background(.white.opacity(0.1), in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                HStack(spacing: 12) {
+                    CardButton(symbol: "info", label: "About", action: showAbout)
+                    CardButton(symbol: "xmark", label: "Close", action: close)
                 }
-                .padding(-6)
-                .accessibilityLabel("Close")
             }
 
             VStack(alignment: .leading, spacing: 8) {
