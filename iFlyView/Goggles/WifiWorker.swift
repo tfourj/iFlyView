@@ -12,6 +12,9 @@ final class WifiWorker: LinkWorker {
     private static let host = NWEndpoint.Host("192.168.2.1")
     #endif
     private static let port = NWEndpoint.Port(9003)
+    /// Ticks of 20 ms at the start of a session in which lost packets are always sent again. The picture can't start
+    /// without its first frames.
+    private static let startTicks = 200
     /// The goggles drop a session after 4 seconds of silence.
     private static let timeout = 4.0
     private static let searching = "Looking for goggles on Wi-Fi"
@@ -35,6 +38,7 @@ final class WifiWorker: LinkWorker {
 
     private var ticks = 0
     private var openingTick = 0
+    private var openedTick = 0
     private var lastPacket = Date()
     private var lastVideo = Date.distantPast
     private var isLive = false
@@ -56,7 +60,7 @@ final class WifiWorker: LinkWorker {
         stream = WifiReceiver(baseSequence: baseSequence, window: UInt16(settings.window))
         download = WifiReceiver(baseSequence: baseSequence, window: 100)
         sender = WifiSender(session: session, baseSequence: baseSequence)
-        stream.patience = Double(settings.patience) / 1000
+        applySettings()
     }
 
     func start() {
@@ -142,12 +146,18 @@ final class WifiWorker: LinkWorker {
 
     private func updateSettings() {
         let new = WifiSettings.current
-        guard new != settings else { return }
+        guard new != settings else { return applySettings() }
         let needsSession = new.window != settings.window
         settings = new
-        AppLog.write("Wi-Fi window \(new.window), confirm every \(new.packetsPerAck), wait \(new.patience) ms")
+        AppLog.write("Wi-Fi window \(new.window), confirm every \(new.packetsPerAck), wait \(new.patience) ms, "
+            + "resends \(new.resends ? "on" : "off")")
         if needsSession { reopen() }
-        stream.patience = Double(new.patience) / 1000
+        applySettings()
+    }
+
+    private func applySettings() {
+        stream.patience = Double(settings.patience) / 1000
+        stream.resends = settings.resends || !isOpen || ticks - openedTick < Self.startTicks
     }
 
     /// Starts a new session with the goggles. The last picture stays until its video arrives.
@@ -223,6 +233,7 @@ final class WifiWorker: LinkWorker {
         lastPacket = Date()
         if !isOpen {
             isOpen = true
+            openedTick = ticks
             registration = Registration(openedAt: lastPacket)
             if !isLive { onState(.connected, "Wi-Fi session open, no video yet") }
         }
@@ -313,7 +324,7 @@ final class WifiWorker: LinkWorker {
     private func report() {
         let counts = """
             frames \(frames), keyframes \(keyframes), packets \(videoPackets), gaps \(stream.lost), \
-            repeats \(stream.repeated), control \(controlFrames)
+            repeats \(stream.repeated), broken \(assembler.broken), control \(controlFrames)
             """
         if ticks % 500 == 0 {
             let seconds = Date().timeIntervalSince(reported.time)

@@ -58,6 +58,8 @@ struct WifiReceiver {
     /// Status packets can overtake packets that are still on their way. What they say counts after this many seconds
     /// without a packet.
     var patience = 0.03
+    /// If false, lost packets are confirmed like the others and left out.
+    var resends = true
     private var delivered: UInt16
     private var newest: UInt16
     /// Packet number and how many times it is known to have been lost.
@@ -94,6 +96,18 @@ struct WifiReceiver {
             ready.append(next)
         }
         update(status)
+        if !resends { ready += skipMissing() }
+        return ready
+    }
+
+    /// Moves past everything that is missing. Returns the packets that waited behind it.
+    private mutating func skipMissing() -> [[UInt8]] {
+        var ready: [[UInt8]] = []
+        while delivered != newest {
+            delivered = (delivered + 1) & Self.mask
+            if let packet = early.removeValue(forKey: delivered) { ready.append(packet) }
+        }
+        missing = []
         return ready
     }
 
@@ -103,7 +117,9 @@ struct WifiReceiver {
         // A long silence says nothing about the packets, so it counts as one status interval.
         quiet += min(now - lastStatus, 0.01)
         lastStatus = now
-        if quiet >= patience { update(status) }
+        guard quiet >= patience else { return }
+        update(status)
+        if !resends { _ = skipMissing() }      // nothing waits, or it would have been skipped on arrival
     }
 
     private mutating func update(_ status: WindowStatus) {
@@ -195,6 +211,11 @@ struct WifiFrameAssembler {
     /// The goggles split a frame into groups of up to this many packets.
     private static let maxGroup = 63
     private var buffer: [UInt8] = []
+    private var last: UInt16?
+    /// Set after a gap, until the next frame starts.
+    private var isBroken = false
+    /// Gaps that cost at least one frame.
+    private(set) var broken = 0
 
     /// Takes the next video packet in order: 8 bytes of header, 8 of window status, 4 of position in the group.
     mutating func feed(_ packet: [UInt8]) -> [[UInt8]] {
@@ -202,9 +223,19 @@ struct WifiFrameAssembler {
         let info = UInt32(packet.word(at: 16)) | UInt32(packet.word(at: 18)) << 16
         let count = Int(info >> 8 & 0x3F), index = Int(info >> 15 & 0x3F)
         var units: [[UInt8]] = []
+        let number = packet.word(at: 4) >> 3
+        if let last, number != (last + 1) & 0x1FFF {
+            buffer = []
+            isBroken = true
+            broken += 1
+        }
+        last = number
+        let data = packet[20...]
+        if index == 0, data.starts(with: [0, 0, 0, 1]) || data.starts(with: [0, 0, 1]) { isBroken = false }
+        guard !isBroken else { return [] }
         // A full group may be a whole frame or the start of a longer one. The next group tells.
-        if index == 0, !buffer.isEmpty, packet[20...].starts(with: [0, 0, 0, 1]) { finish(&units) }
-        buffer += packet[20...]
+        if index == 0, !buffer.isEmpty, data.starts(with: [0, 0, 0, 1]) { finish(&units) }
+        buffer += data
         let isWhole = count < Self.maxGroup || buffer.suffix(6) == [0, 0, 0, 1, 0x09, 0x30]
         if index == count - 1, isWhole { finish(&units) }
         return units
