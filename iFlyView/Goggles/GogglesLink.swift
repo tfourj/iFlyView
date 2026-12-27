@@ -255,6 +255,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private(set) var wasSilent = false
 
     private static let silenceLimit: TimeInterval = 10
+    /// Registers again after this long without a frame, which gets paused video going.
+    private static let videoLimit: TimeInterval = 0.5
     private let accessory: EAAccessory
     private let protocolName: String
     private let hasOtherNames: Bool
@@ -312,7 +314,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
 
         while !isCancelled && !ended {
             autoreleasepool {
-                if registration.isDue(at: Date(), isLive: isLive) { register() }
+                let hasVideo = isLive && Date().timeIntervalSince(lastVideo) < Self.videoLimit
+                if registration.isDue(at: Date(), isLive: hasVideo) { register() }
                 reportWaiting()
                 if hasOtherNames, stats.controlFrames == 0, stats.videoPackets == 0,
                    Date().timeIntervalSince(openedAt) > Self.silenceLimit {
