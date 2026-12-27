@@ -79,9 +79,12 @@ struct HomeView: View {
     @Binding var isSettingsOpen: Bool
     @Binding var settingsButton: CGRect
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var waveStart = Date.now
     @State private var showDetail = false
     @State private var showControls = false
     @State private var touches = 0
+
+    private static let outlineWidth: CGFloat = 220
 
     private var isConnected: Bool { state == .connected || state == .live }
 
@@ -120,6 +123,7 @@ struct HomeView: View {
             .allowsHitTesting(!isStarting)
             .animation(.easeInOut(duration: 0.25), value: showControls)
             .onChange(of: isSettingsOpen) { showControls = true; touches += 1 }
+            .onChange(of: isOutlineShown) { waveStart = .now }
             .task(id: touches) {
                 guard showControls, !isSettingsOpen else { return }
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -138,9 +142,7 @@ struct HomeView: View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 if isConnected { Circle().fill(.green).frame(width: 8, height: 8) }
-                Text(title)
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(isConnected ? Color.white : Color.secondary)
+                titleText
             }
             if isConnected {
                 Text("Waiting for Video")
@@ -151,22 +153,43 @@ struct HomeView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Moves like the outline, with the same light passing over both.
+    @ViewBuilder private var titleText: some View {
+        let text = Text(title).font(.title3.weight(.medium))
+        if state == .disconnected {
+            text.foregroundStyle(.secondary).overlay {
+                Wave(start: waveStart)
+                    .frame(width: Self.outlineWidth)
+                    .mask { text }
+                    .accessibilityHidden(true)
+            }
+        } else if state == .connecting {
+            pulsing(text.foregroundStyle(.white))
+        } else {
+            text.foregroundStyle(.white)
+        }
+    }
+
+    private func pulsing(_ view: some View) -> some View {
+        view.phaseAnimator([0.35, 1.0]) { view, opacity in
+            view.opacity(opacity)
+        } animation: { _ in
+            .easeInOut(duration: 0.9)
+        }
+    }
+
     @ViewBuilder private var outline: some View {
         let image = Image("Goggles")
             .resizable()
             .scaledToFit()
-            .frame(width: 220)
+            .frame(width: Self.outlineWidth)
             .foregroundStyle(.white)
         if state == .disconnected {
             image.opacity(0.25).overlay {
-                if isOutlineShown { image.mask { Wave() } }
+                if isOutlineShown { image.mask { Wave(start: waveStart) } }
             }
         } else if state == .connecting {
-            image.phaseAnimator([0.35, 1.0]) { view, opacity in
-                view.opacity(opacity)
-            } animation: { _ in
-                .easeInOut(duration: 0.9)
-            }
+            pulsing(image)
         } else {
             image
         }
@@ -175,8 +198,8 @@ struct HomeView: View {
 
 /// A soft band of light that moves from left to right, again and again.
 struct Wave: View {
+    let start: Date
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var start = Date.now
     private static let period = 2.6
 
     var body: some View {
