@@ -48,7 +48,10 @@ struct HomeView: View {
     let detail: String
     @Binding var isSettingsOpen: Bool
     @Binding var settingsButton: CGRect
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var showDetail = false
+    @State private var showControls = false
+    @State private var touches = 0
 
     private var isConnected: Bool { state == .connected || state == .live }
 
@@ -89,10 +92,21 @@ struct HomeView: View {
             }
         }
         .contentShape(Rectangle())
+        .onTapGesture { showControls.toggle(); touches += 1 }
         .onLongPressGesture { showDetail.toggle() }
         .overlay(alignment: .topTrailing) {
-            SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
-                .padding(8)
+            if showControls || isSettingsOpen || voiceOver {
+                SettingsButton(frame: $settingsButton, isOpen: isSettingsOpen) { isSettingsOpen = true }
+                    .padding(8)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: showControls)
+        .onChange(of: isSettingsOpen) { showControls = true; touches += 1 }
+        .task(id: touches) {
+            guard showControls, !isSettingsOpen else { return }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if !Task.isCancelled { showControls = false }
         }
     }
 
