@@ -18,6 +18,9 @@ struct StatsOverlay: View {
             }
             row("Keyframe", stats.keyframeAge.map { String(format: "%.1f s ago", $0) } ?? "None")
             row("Dropped", "\(stats.dropped.map(String.init) ?? "-") of \(stats.frames)")
+            if let packets = stats.packets {
+                row("Packets", String(format: "%.0f%% lost, %.0f%% repeated", packets.lost, packets.repeated))
+            }
             if stats.errors > 0 { row("Errors", "\(stats.errors)") }
         }
         .font(.caption2.monospacedDigit())

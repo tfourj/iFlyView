@@ -65,6 +65,11 @@ final class VideoSink: ObservableObject {
         }
     }
 
+    /// For the stats, in percent.
+    func setPackets(lost: Double, repeated: Double) {
+        queue.async { self.meter.setPackets(lost: lost, repeated: repeated) }
+    }
+
     /// Call when the stream breaks off and goes on later. The last picture stays.
     func restart() {
         queue.async { self.needsKeyframe = true }

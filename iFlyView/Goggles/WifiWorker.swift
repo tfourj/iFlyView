@@ -45,6 +45,8 @@ final class WifiWorker: LinkWorker {
     private var unconfirmed = 0
     private var reported = (time: Date(), bytes: 0, frames: 0)
     private var videoBytes = 0
+    /// Packet counts when the stats were last updated.
+    private var measured = (packets: 0, lost: 0, repeated: 0)
     private var stalls = StallMonitor()
     private var controlFrames = 0
     private var kinds: Set<String> = []
@@ -132,7 +134,10 @@ final class WifiWorker: LinkWorker {
             isLive = false
             onState(.connected, "Video stopped")
         }
-        if ticks % 50 == 0 { report() }
+        if ticks % 50 == 0 {
+            measurePackets()
+            report()
+        }
     }
 
     private func updateSettings() {
@@ -156,6 +161,7 @@ final class WifiWorker: LinkWorker {
         sender = WifiSender(session: session, baseSequence: baseSequence)
         assembler = WifiFrameAssembler()
         unconfirmed = 0
+        measured = (videoPackets, 0, 0)
         video.restart()
     }
 
@@ -293,6 +299,15 @@ final class WifiWorker: LinkWorker {
                 AppLog.write("Wi-Fi parameters \(AppLog.hex(nal))")
             }
         }
+    }
+
+    private func measurePackets() {
+        let packets = Double(videoPackets - measured.packets)
+        if packets > 0 {
+            video.setPackets(lost: Double(stream.lost - measured.lost) / packets * 100,
+                             repeated: Double(stream.repeated - measured.repeated) / packets * 100)
+        }
+        measured = (videoPackets, stream.lost, stream.repeated)
     }
 
     private func report() {
