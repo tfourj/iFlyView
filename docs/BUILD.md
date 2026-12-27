@@ -30,6 +30,12 @@ to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen
 The app icon is `iFlyView/AppIcon.icon`; open it in Icon Composer to edit it. Its outline, the one on the home
 screen and `GogglesOutline.swift` are written by `design/gen.py`.
 
+`design/mockup.sh` records the README demo in the simulator. It needs `ffmpeg`. To get a video as well:
+
+```bash
+design/mockup.sh .github/assets/demo.gif demo.mp4
+```
+
 ## Troubleshooting
 
 Long-press the home screen to see the link status. Settings > About > Save Logs shares a text file with more detail.
