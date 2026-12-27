@@ -225,8 +225,8 @@ final class WifiWorker: LinkWorker {
         onState(.live, "Live")
     }
 
-    /// The goggles' Wi-Fi encoder may refresh the picture bit by bit and never send a keyframe, which iOS can't start
-    /// from. The log then has what is needed to work around that.
+    /// Logs what the stream is made of. The goggles' Wi-Fi encoder refreshes the picture bit by bit and sends no
+    /// keyframes, see StartPicture.
     private func inspect(_ unit: [UInt8]) {
         let nals = splitNALs(unit)
         let types = nals.compactMap { $0.first.map { $0 & 0x1F } }
@@ -250,6 +250,5 @@ final class WifiWorker: LinkWorker {
             """
         if ticks % 500 == 0 { AppLog.write("Wi-Fi \(counts)") }
         if !isLive { onState(.connected, "Wi-Fi session open, no video yet\n\(counts)") }
-        if isLive, keyframes == 0 { onState(.live, "Video has no keyframes, can't be shown\n\(counts)") }
     }
 }

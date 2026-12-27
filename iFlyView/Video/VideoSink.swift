@@ -21,6 +21,8 @@ final class VideoSink: ObservableObject {
     private var format: CMVideoFormatDescription?
     private var parameterSets: [[UInt8]] = []
     private var needsKeyframe = true
+    /// Set if the stream has no keyframes to wait for.
+    private var makesKeyframe = false
     private var hasPicture = false
     private var recorder: Recorder?
     private var settings = VideoSettings.current
@@ -50,9 +52,10 @@ final class VideoSink: ObservableObject {
         queue.async { self.process(accessUnit, arrival: arrival) }
     }
 
-    /// Call when a session starts.
-    func reset() {
+    /// Call when a session starts. `makesKeyframe` starts streams that have no keyframe with a made-up one.
+    func reset(makesKeyframe: Bool = false) {
         queue.async {
+            self.makesKeyframe = makesKeyframe
             self.needsKeyframe = true
             self.meter = StatsMeter()
             self.parameterSets = []
@@ -109,17 +112,38 @@ final class VideoSink: ObservableObject {
             case 8: pps = Array(nal)
             case 1, 5:
                 if first & 0x1F == 5 { isKeyframe = true }
-                let n = UInt32(nal.count)
-                avcc += [UInt8(n >> 24), UInt8(n >> 16 & 0xFF), UInt8(n >> 8 & 0xFF), UInt8(n & 0xFF)]
-                avcc += nal
+                avcc += lengthPrefixed(nal)
             default: break      // 9 = end-of-frame delimiter
             }
         }
 
         if let sps, let pps, [sps, pps] != parameterSets { updateFormat(sps, pps) }
         guard !avcc.isEmpty, let format else { return }
+        if needsKeyframe, makesKeyframe, !isKeyframe { insertKeyframe(before: unit, arrival: arrival) }
+        play(avcc, format, isKeyframe: isKeyframe, size: unit.count, arrival: arrival)
+    }
 
-        if meter.arrived(size: unit.count, isKeyframe: isKeyframe, at: arrival.seconds) { publishStats() }
+    private func insertKeyframe(before unit: [UInt8], arrival: CMTime) {
+        guard let format, parameterSets.count == 2,
+              let picture = StartPicture(sps: parameterSets[0], pps: parameterSets[1]),
+              let slice = splitNALs(unit).first(where: { ($0.first ?? 0) & 0x1F == 1 }), picture.canPrecede(slice)
+        else { return }
+        AppLog.write("Starting without a keyframe")
+        let nal = picture.keyframe()
+        // Slightly earlier, so that the two frames don't share a time.
+        let time = CMTimeSubtract(arrival, CMTime(value: 1, timescale: 1000))
+        play(lengthPrefixed(nal[...]), format, isKeyframe: true, size: nal.count, arrival: time)
+    }
+
+    private func lengthPrefixed(_ nal: ArraySlice<UInt8>) -> [UInt8] {
+        let n = UInt32(nal.count)
+        return [UInt8(n >> 24), UInt8(n >> 16 & 0xFF), UInt8(n >> 8 & 0xFF), UInt8(n & 0xFF)] + nal
+    }
+
+    /// Decodes and shows one frame.
+    private func play(_ avcc: [UInt8], _ format: CMVideoFormatDescription, isKeyframe: Bool, size: Int,
+                      arrival: CMTime) {
+        if meter.arrived(size: size, isKeyframe: isKeyframe, at: arrival.seconds) { publishStats() }
         if renderer.status == .failed || renderer.requiresFlushToResumeDecoding {
             if !needsKeyframe { AppLog.write("Decoder reset: \(renderer.error?.localizedDescription ?? "flush needed")") }
             renderer.flush()

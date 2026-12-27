@@ -141,7 +141,7 @@ final class GogglesLink: ObservableObject {
     private func connect() {
         guard isActive, worker == nil else { return }
         if source == .wifi {
-            video.reset()
+            video.reset(makesKeyframe: true)
             return run(WifiWorker(video: video))
         }
         guard let accessory = findGoggles() else { set(.disconnected, "No accessory"); return }

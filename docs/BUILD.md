@@ -18,7 +18,8 @@ does and keeps answering the goggles' identity and heartbeat requests. The goggl
 to `AVSampleBufferDisplayLayer`, or through VideoToolbox first if that is chosen in Settings > Advanced.
 
 Over Wi-Fi (experimental) the goggles send the same kind of video from `192.168.2.1`, UDP port 9003, as numbered packets
-that the app acknowledges. In the simulator the app connects to `127.0.0.1` instead.
+that the app acknowledges. This video has no keyframes, which iOS needs to start, so the app makes a gray one and the
+picture fills in within about a second. In the simulator the app connects to `127.0.0.1` instead.
 
 In `iFlyView/`:
 
@@ -32,6 +33,7 @@ In `iFlyView/`:
 - `Video/`: what happens to the stream
   - `VideoSink.swift`, `Recorder.swift`: playback and recording
   - `FrameDecoder.swift`, `VideoSettings.swift`: VideoToolbox decoder and the Advanced options
+  - `StartPicture.swift`: made-up keyframe for Wi-Fi video
   - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
   - `VideoStats.swift`: numbers for Stats for Nerds
 - `UI/`: home screen, viewer and settings
@@ -64,5 +66,4 @@ Long-press the home screen to see the link status. Settings > About > Save Logs 
 | Session refused | Close DJI Fly and plug the cable in again |
 | Session open, registering | Plug the cable in again. If it stays there, the goggles' firmware may expect a newer app version than the one in `Protocol.swift` |
 | Looking for goggles on Wi-Fi | Check that the phone is on the goggles' Wi-Fi and that Local Network is on for iFlyView in iOS Settings |
-| Video has no keyframes | iOS can't start this stream. Save the logs, which have the details |
 | Registered, no video yet | Check that an air unit is linked and the goggles show a picture |
