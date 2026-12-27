@@ -8,6 +8,8 @@ import VideoToolbox
 /// They are decoded inside AVSampleBufferDisplayLayer, or by FrameDecoder if chosen in Advanced.
 final class VideoSink: ObservableObject {
     @Published private(set) var recordingSince: Date?
+    /// Set once the first picture of a session is shown.
+    @Published private(set) var pictureSize: CGSize?
     /// Short result text after a recording ends.
     @Published var notice: String?
 
@@ -19,6 +21,7 @@ final class VideoSink: ObservableObject {
     private var format: CMVideoFormatDescription?
     private var parameterSets: [[UInt8]] = []
     private var needsKeyframe = true
+    private var hasPicture = false
     private var recorder: Recorder?
     private var settings = VideoSettings.current
     private var settingsObserver: NSObjectProtocol?
@@ -53,6 +56,8 @@ final class VideoSink: ObservableObject {
             self.needsKeyframe = true
             self.meter = StatsMeter()
             self.parameterSets = []
+            self.hasPicture = false
+            DispatchQueue.main.async { self.pictureSize = nil }
             self.renderer.flush(removingDisplayedImage: true, completionHandler: nil)
         }
     }
@@ -173,6 +178,11 @@ final class VideoSink: ObservableObject {
 
     /// Shows a frame at a time, or as soon as possible.
     private func show(_ sample: CMSampleBuffer, at time: CMTime?) {
+        if !hasPicture, let format {
+            hasPicture = true
+            let size = CMVideoFormatDescriptionGetDimensions(format)
+            DispatchQueue.main.async { self.pictureSize = CGSize(width: Int(size.width), height: Int(size.height)) }
+        }
         guard let time else {
             Self.set(kCMSampleAttachmentKey_DisplayImmediately, on: sample)
             renderer.enqueue(sample)
