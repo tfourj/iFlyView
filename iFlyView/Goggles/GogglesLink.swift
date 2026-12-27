@@ -255,6 +255,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private(set) var wasSilent = false
 
     private static let silenceLimit: TimeInterval = 10
+    /// Registers again after this long without a frame, which gets paused video going.
+    private static let videoLimit: TimeInterval = 0.5
     private let accessory: EAAccessory
     private let protocolName: String
     private let hasOtherNames: Bool
@@ -276,6 +278,11 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private var lastVideo = Date.distantPast
     private var ended = false
     private var hasReceived = false
+    // To find out why the video paused:
+    private var recentMessages: [(time: Date, text: String)] = []
+    private var lastBytes = Date.distantPast
+    private var packetsSinceFrame = 0
+    private var isStalled = false
 
     init(accessory: EAAccessory, protocolName: String, hasOtherNames: Bool, video: VideoSink) {
         self.accessory = accessory
@@ -312,7 +319,9 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
 
         while !isCancelled && !ended {
             autoreleasepool {
-                if registration.isDue(at: Date(), isLive: isLive) { register() }
+                let hasVideo = isLive && Date().timeIntervalSince(lastVideo) < Self.videoLimit
+                if isLive, !hasVideo { logStall() }
+                if registration.isDue(at: Date(), isLive: hasVideo) { register() }
                 reportWaiting()
                 if hasOtherNames, stats.controlFrames == 0, stats.videoPackets == 0,
                    Date().timeIntervalSince(openedAt) > Self.silenceLimit {
@@ -352,6 +361,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
         while input.hasBytesAvailable {
             let n = input.read(&readBuffer, maxLength: Self.readSize)
             guard n > 0 else { return }
+            lastBytes = Date()
             if !hasReceived {
                 hasReceived = true
                 AppLog.write("First bytes  \(AppLog.hex(readBuffer[0..<min(n, 24)]))")
@@ -363,6 +373,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
                     DumlFrame.parseAll(payload).forEach(handleControl)
                 } else {
                     stats.videoPackets += 1
+                    packetsSinceFrame += 1
                     handleVideo(payload)
                 }
             }
@@ -371,8 +382,15 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
 
     private func handleVideo(_ payload: [UInt8]) {
         guard let unit = assembler.feed(payload) else { return }
+        // Frames from before registering are left over from an earlier session.
+        guard registration.attempts > 0 else { return }
         video.enqueue(accessUnit: unit)
+        if isStalled {
+            isStalled = false
+            AppLog.write(String(format: "Video back after %.1f s", Date().timeIntervalSince(lastVideo)))
+        }
         lastVideo = Date()
+        packetsSinceFrame = 0
         if !isLive {
             isLive = true
             liveFrames = 0
@@ -407,12 +425,26 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
         }
     }
 
-    /// Logs each kind of message once, to show what the goggles send.
+    /// Logs each kind of message once, to show what the goggles send. Keeps the last few for `logStall`.
     private func logFirst(_ frame: DumlFrame) {
         let kind = String(format: "%02x -> %02x  %02x/%02x %@", frame.src, frame.dst, frame.cmdSet, frame.cmdId,
                           frame.isResponse ? "response" : "request")
+        recentMessages.append((Date(), "\(kind)  \(AppLog.hex(frame.payload.prefix(24)))"))
+        if recentMessages.count > 12 { recentMessages.removeFirst() }
         guard stats.kinds.insert(kind).inserted else { return }
         AppLog.write("\(kind)  \(AppLog.hex(frame.payload.prefix(24)))")
+    }
+
+    /// Logs once per pause what the goggles sent before it.
+    private func logStall() {
+        guard !isStalled else { return }
+        isStalled = true
+        let now = Date()
+        AppLog.write(String(format: "No video for %.1f s, last bytes %.1f s ago, %d packets of an unfinished frame",
+                            now.timeIntervalSince(lastVideo), now.timeIntervalSince(lastBytes), packetsSinceFrame))
+        for message in recentMessages {
+            AppLog.write(String(format: "  %.1f s ago  ", now.timeIntervalSince(message.time)) + message.text)
+        }
     }
 
     /// While there is no video, shows once a second what has arrived.
