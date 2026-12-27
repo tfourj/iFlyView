@@ -50,11 +50,18 @@ struct HomeView: View {
     var body: some View {
         VStack(spacing: 40) {
             outline.accessibilityHidden(true)
-            HStack(spacing: 8) {
-                if isConnected { Circle().fill(.green).frame(width: 8, height: 8) }
-                Text(title)
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(isConnected ? Color.white : Color.secondary)
+            VStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    if isConnected { Circle().fill(.green).frame(width: 8, height: 8) }
+                    Text(title)
+                        .font(.title3.weight(.medium))
+                        .foregroundStyle(isConnected ? Color.white : Color.secondary)
+                }
+                if isConnected {
+                    Text("Waiting for Video")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
             .accessibilityElement(children: .combine)
         }
@@ -78,15 +85,37 @@ struct HomeView: View {
             .scaledToFit()
             .frame(width: 220)
             .foregroundStyle(.white)
-        if state == .connecting {
+        if state == .disconnected {
+            image.opacity(0.25).overlay { image.mask { Wave() } }
+        } else if state == .connecting {
             image.phaseAnimator([0.35, 1.0]) { view, opacity in
                 view.opacity(opacity)
             } animation: { _ in
                 .easeInOut(duration: 0.9)
             }
         } else {
-            image.opacity(isConnected ? 1 : 0.35)
+            image
         }
+    }
+}
+
+/// A soft band of light that moves from left to right, again and again.
+struct Wave: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let period = 2.6
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            GeometryReader { proxy in
+                let time = context.date.timeIntervalSinceReferenceDate
+                let progress = time.truncatingRemainder(dividingBy: Self.period) / Self.period
+                let band = proxy.size.width * 0.8
+                LinearGradient(colors: [.clear, .white, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: band)
+                    .offset(x: -band + (proxy.size.width + band) * progress)
+            }
+        }
+        .opacity(reduceMotion ? 0 : 0.85)
     }
 }
 
