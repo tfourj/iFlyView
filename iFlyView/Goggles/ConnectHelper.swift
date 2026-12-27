@@ -8,6 +8,8 @@ import NetworkExtension
 final class ConnectHelper: NSObject, ObservableObject {
     enum Step: Equatable {
         case idle
+        /// Only shown if the search was asked for.
+        case searching
         case found, connecting, needsApproval, waitingForWifi, joining
         /// iOS couldn't join, so the network is shown to join by hand.
         case manual(name: String, password: String)
@@ -48,8 +50,24 @@ final class ConnectHelper: NSObject, ObservableObject {
         }
     }
 
+    /// Looks for goggles again and shows it, also after the card was closed.
+    func searchAgain() {
+        guard isSearching, let central else { return }
+        central.stopScan()
+        hangUp()
+        goggles = nil
+        switch central.state {
+        case .poweredOn: break
+        case .unauthorized: return set(.failed("Allow Bluetooth in iOS Settings"))
+        default: return set(.failed("Turn on Bluetooth"))
+        }
+        set(.searching)
+        scan()
+        expire(after: 20, "No goggles found")
+    }
+
     func connect() {
-        guard let central, central.state == .poweredOn, let goggles else { return fail("Turn on Bluetooth") }
+        guard let central, central.state == .poweredOn, let goggles else { return searchAgain() }
         central.stopScan()
         hangUp()
         set(.connecting)
@@ -75,7 +93,7 @@ final class ConnectHelper: NSObject, ObservableObject {
     }
 
     private func scan() {
-        guard isSearching, step == .idle, let central, central.state == .poweredOn else { return }
+        guard isSearching, step == .idle || step == .searching, let central, central.state == .poweredOn else { return }
         AppLog.write("Looking for goggles over Bluetooth")
         central.scanForPeripherals(withServices: nil)
     }
@@ -90,6 +108,7 @@ final class ConnectHelper: NSObject, ObservableObject {
     }
 
     private func fail(_ reason: String) {
+        central?.stopScan()
         hangUp()
         set(.failed(reason))
     }
@@ -194,11 +213,12 @@ extension ConnectHelper: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi: NSNumber) {
-        guard step == .idle else { return }
+        guard step == .idle || step == .searching else { return }
         let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
         let maker = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
         guard Self.isGoggles(maker.map { [UInt8]($0) } ?? [], name: localName) else { return }
         central.stopScan()
+        timeout?.invalidate()
         goggles = peripheral
         name = localName ?? "DJI Goggles 3"
         // iOS may have left the goggles' Wi-Fi for one with internet.

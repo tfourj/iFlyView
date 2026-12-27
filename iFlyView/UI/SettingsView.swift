@@ -26,6 +26,8 @@ private enum SettingsPage { case main, advanced, about }
 struct SettingsOverlay: View {
     /// The button, in global coordinates.
     let source: CGRect
+    /// Set while goggles can be searched for on Wi-Fi.
+    let findGoggles: (() -> Void)?
     let onClosed: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -125,7 +127,7 @@ struct SettingsOverlay: View {
                 ZStack(alignment: .top) {
                     switch page {
                     case .main:
-                        SettingsContent(show: show, close: close)
+                        SettingsContent(show: show, findGoggles: findGoggles, close: close)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0, for: .main) }
                             .transition(pageTransition(from: .leading))
                     case .advanced:
@@ -178,6 +180,7 @@ struct CardButton: View {
 
 private struct SettingsContent: View {
     let show: (SettingsPage) -> Void
+    let findGoggles: (() -> Void)?
     let close: () -> Void
     @AppStorage(ScreenOrientation.key) private var orientation = ScreenOrientation.landscape
     @AppStorage("fillScreen") private var fillScreen = false
@@ -189,6 +192,12 @@ private struct SettingsContent: View {
                 Text("Settings").font(.title3.weight(.semibold))
                 Spacer()
                 HStack(spacing: 12) {
+                    if let findGoggles {
+                        CardButton(symbol: "wifi", label: "Find Goggles") {
+                            findGoggles()
+                            close()
+                        }
+                    }
                     CardButton(symbol: "info", label: "About", action: { show(.about) })
                     CardButton(symbol: "xmark", label: "Close", action: close)
                 }

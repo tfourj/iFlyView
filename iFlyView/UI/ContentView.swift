@@ -51,7 +51,9 @@ struct ContentView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             if isSettingsOpen {
-                SettingsOverlay(source: settingsButton) { isSettingsOpen = false }
+                SettingsOverlay(source: settingsButton, findGoggles: findGoggles) {
+                    isSettingsOpen = false
+                }
                     .transition(.identity)
             }
             if let notice = video.notice { Toast(text: notice) }
@@ -60,7 +62,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.25), value: video.notice)
         .animation(.easeInOut(duration: 0.3), value: helper.step == .idle)
         .onChange(of: canSearch, initial: true) { helper.setSearching(canSearch) }
-        .onChange(of: helper.joins) { link.wifiJoined() }
+        .onChange(of: helper.joins) { link.retryWifi() }
         .onChange(of: orientation) { orientation.apply() }
         .onChange(of: source) { link.sourceChanged() }
         .onChange(of: link.state) { video.pip.setAutomatic(link.state == .live) }
@@ -77,6 +79,14 @@ struct ContentView: View {
             guard video.notice != nil else { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             if !Task.isCancelled { video.notice = nil }
+        }
+    }
+
+    private var findGoggles: (() -> Void)? {
+        guard canSearch else { return nil }
+        return {
+            link.retryWifi()
+            helper.searchAgain()
         }
     }
 

@@ -100,8 +100,8 @@ final class GogglesLink: ObservableObject {
         connect()
     }
 
-    /// Call when the phone has joined the goggles' Wi-Fi, to not wait for the next try.
-    func wifiJoined() {
+    /// Looks for the goggles on Wi-Fi at once. Call when the phone has joined their network, or to try again.
+    func retryWifi() {
         guard source == .wifi, state == .disconnected else { return }
         disconnect("Looking for goggles on Wi-Fi")
         connect()

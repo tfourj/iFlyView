@@ -33,7 +33,7 @@ struct ConnectCard: View {
 
     @ViewBuilder private var icon: some View {
         switch helper.step {
-        case .connecting, .waitingForWifi, .joining: ProgressView().tint(.white)
+        case .searching, .connecting, .waitingForWifi, .joining: ProgressView().tint(.white)
         case .needsApproval: Image(systemName: "power").font(.title2).symbolEffect(.pulse)
         case .failed: Image(systemName: "exclamationmark.triangle").font(.title2)
         default: Image(systemName: "wifi").font(.title2)
@@ -43,6 +43,7 @@ struct ConnectCard: View {
     private var title: String {
         switch helper.step {
         case .idle, .found: return helper.name
+        case .searching: return "Looking for Goggles"
         case .connecting: return "Connecting"
         case .needsApproval: return "Hold the Power Button"
         case .waitingForWifi: return "Waiting for the Goggles' Wi-Fi"
