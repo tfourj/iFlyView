@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Wi-Fi tuning, decoder, smoothing and stats, shown inside the settings card.
+/// Wi-Fi tuning, decoder, Picture in Picture, smoothing and stats, shown inside the settings card.
 struct AdvancedView: View {
     let back: () -> Void
     let close: () -> Void
@@ -12,6 +12,7 @@ struct AdvancedView: View {
     @AppStorage(VideoSettings.decoderKey) private var decoder = VideoDecoder.automatic
     @AppStorage(VideoSettings.smoothingKey) private var isSmooth = false
     @AppStorage(VideoSettings.statsKey) private var showsStats = false
+    @AppStorage(PictureInPicture.automaticKey) private var startsPiP = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -36,6 +37,16 @@ struct AdvancedView: View {
             }
 
             VStack(spacing: 0) {
+                if PictureInPicture.isSupported {
+                    Toggle(isOn: $startsPiP) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Start PiP Automatically")
+                            note("When you leave the app")
+                        }
+                    }
+                    .padding(.vertical, 11)
+                    Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+                }
                 Toggle(isOn: $isSmooth) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Smooth Playback")

@@ -10,6 +10,8 @@ final class PictureInPicture: NSObject, ObservableObject {
     static let isSupported = AVPictureInPictureController.isPictureInPictureSupported()
     #endif
 
+    static let automaticKey = "automaticPiP"
+
     @Published private(set) var isActive = false
     @Published private(set) var isPossible = false
     /// Called once the window is gone.
@@ -37,11 +39,15 @@ final class PictureInPicture: NSObject, ObservableObject {
         #endif
     }
 
+    /// Call when live video starts or ends. The window needs an audio session, however it is opened.
+    func setLive(_ isLive: Bool) {
+        guard controller != nil, isLive else { return }
+        audioQueue.async { Self.activateAudio() }    // it can block for a moment
+    }
+
     /// Lets the window open by itself when the app is left. Only wanted during live video.
     func setAutomatic(_ isOn: Bool) {
-        guard let controller else { return }
-        if isOn { audioQueue.async { Self.activateAudio() } }    // it can block for a moment
-        controller.canStartPictureInPictureAutomaticallyFromInline = isOn
+        controller?.canStartPictureInPictureAutomaticallyFromInline = isOn
     }
 
     func toggle() {
