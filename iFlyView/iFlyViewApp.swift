@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct iFlyViewApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var link = GogglesLink(video: VideoSink())
     @Environment(\.scenePhase) private var phase
 
@@ -14,6 +15,7 @@ struct iFlyViewApp: App {
             switch newPhase {
             case .active:
                 UIApplication.shared.isIdleTimerDisabled = true
+                ScreenOrientation.current.apply()
                 link.resume()
             case .background:
                 link.suspend()
