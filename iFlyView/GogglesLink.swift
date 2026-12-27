@@ -90,6 +90,20 @@ final class GogglesLink: ObservableObject {
         if state != newState { state = newState }
     }
 
+    #if MOCKUP
+    private var mock: MockFeed?
+    private let keepAlive = RecorderKeepAlive()
+
+    /// Plays a connection for design/mockup.sh, which cuts the recording by these times.
+    private func connect() {
+        guard mock == nil else { return }
+        mock = MockFeed { [video] in if self.state == .live { video.enqueue(accessUnit: $0) } }
+        let steps: [(Double, LinkState)] = [(4.9, .connecting), (5.8, .connected), (6.5, .live)]
+        for (delay, state) in steps {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.set(state, "Mock \(state)") }
+        }
+    }
+    #else
     private func connect() {
         guard isActive, worker == nil else { return }
         guard let accessory = findGoggles() else { set(.disconnected, "No accessory"); return }
@@ -117,6 +131,7 @@ final class GogglesLink: ObservableObject {
         worker = w
         w.start()
     }
+    #endif
 }
 
 /// Counts what arrived in one session, for troubleshooting.
