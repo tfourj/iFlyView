@@ -53,6 +53,10 @@ Tap the screen to show the controls and settings. If it stays on "Waiting for Vi
 
 Needs Xcode 27.3 and a device on iOS 18 or later. See [docs/BUILD.md](docs/BUILD.md).
 
+## Support Project
+
+If you like iFlyView, you can support it on [Ko-fi](https://ko-fi.com/tfourj).
+
 ## Credits
 
 - [third-eye](https://github.com/wllm-rbnt/third-eye) by William Robinet, for the USB protocol
