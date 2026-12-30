@@ -264,8 +264,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private var session: EASession?
     private var outbox: [UInt8] = []
     private var tunnel = Tunnel()
-    /// The channel the goggles send control messages on, which they also expect answers on.
-    private var controlChannel = Tunnel.controls[0]
+    private var controlChannel = ControlChannel()
     private var videoChannel = Tunnel.video
     private var unknownPackets: [UInt16: Int] = [:]
     private var assembler = AccessUnitAssembler()
@@ -374,7 +373,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
             tunnel.feed(readBuffer[0..<n]) { packets.append(($0, $1)) }
             for (channel, payload) in packets {
                 if Tunnel.controls.contains(channel) {
-                    controlChannel = channel
+                    controlChannel.received(on: channel)
                     DumlFrame.parseAll(payload).forEach(handleControl)
                 } else if channel == videoChannel || isNewVideo(channel, payload) {
                     stats.videoPackets += 1
@@ -435,7 +434,10 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
         logFirst(frame)
         let wasAccepted = registration.isAccepted
         registration.handle(response: frame)
-        if registration.isAccepted, !wasAccepted, !isLive { onState(.connected, "Registered, no video yet") }
+        if registration.isAccepted, !wasAccepted {
+            AppLog.write("Registered on channel \(controlChannel.current)")
+            if !isLive { onState(.connected, "Registered, no video yet") }
+        }
 
         guard let reply = AppMessages.reply(to: frame) else { return }
         send(reply)
@@ -491,6 +493,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     }
 
     private func register() {
+        controlChannel.prepare(attempts: registration.attempts, isAccepted: registration.isAccepted)
         registration.attempted(at: Date())
         for payload in [AppMessages.register, AppMessages.version] {
             send(AppMessages.request(payload, seq: seq))
@@ -499,7 +502,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     }
 
     private func send(_ frame: DumlFrame) {
-        outbox += Tunnel.encode(channel: controlChannel, frame.encoded())
+        outbox += Tunnel.encode(channel: controlChannel.current, frame.encoded())
         flush()
     }
 

@@ -184,6 +184,28 @@ struct Tunnel {
     }
 }
 
+/// The channel to send control messages on. Goggles that talk on 30000 may want answers there or on 22345,
+/// so registering takes turns until one is accepted.
+struct ControlChannel {
+    private static let triesPerChannel = 3
+    private(set) var current = Tunnel.controls[0]
+    private var heard: UInt16?
+
+    mutating func received(on channel: UInt16) {
+        guard heard == nil else { return }
+        heard = channel
+        current = channel
+    }
+
+    /// Call before registering, with the attempts so far.
+    mutating func prepare(attempts: Int, isAccepted: Bool) {
+        guard !isAccepted, let heard, heard != Tunnel.controls[0],
+              attempts > 0, attempts % Self.triesPerChannel == 0
+        else { return }
+        current = current == heard ? Tunnel.controls[0] : heard
+    }
+}
+
 // MARK: - H.264 access units
 
 /// Whether a packet starts with an H.264 slice, SPS or delimiter. Their first byte is odd, and even in H.265.
