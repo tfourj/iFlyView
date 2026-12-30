@@ -264,7 +264,6 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private var session: EASession?
     private var outbox: [UInt8] = []
     private var tunnel = Tunnel()
-    private var controlChannel = ControlChannel()
     private var videoChannel = Tunnel.video
     private var unknownPackets: [UInt16: Int] = [:]
     private var assembler = AccessUnitAssembler()
@@ -372,8 +371,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
             var packets: [(UInt16, [UInt8])] = []
             tunnel.feed(readBuffer[0..<n]) { packets.append(($0, $1)) }
             for (channel, payload) in packets {
-                if Tunnel.controls.contains(channel) {
-                    controlChannel.received(on: channel)
+                if Tunnel.incomingControls.contains(channel) {
                     DumlFrame.parseAll(payload).forEach(handleControl)
                 } else if channel == videoChannel || channel == Tunnel.video || isNewVideo(channel, payload) {
                     if channel != videoChannel { useMainVideo() }
@@ -443,7 +441,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
         let wasAccepted = registration.isAccepted
         registration.handle(response: frame)
         if registration.isAccepted, !wasAccepted {
-            AppLog.write("Registered on channel \(controlChannel.current)")
+            AppLog.write("Registered after \(registration.attempts) tries")
             if !isLive { onState(.connected, "Registered, no video yet") }
         }
 
@@ -501,7 +499,6 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     }
 
     private func register() {
-        controlChannel.prepare(attempts: registration.attempts, isAccepted: registration.isAccepted)
         registration.attempted(at: Date())
         for payload in [AppMessages.register, AppMessages.version] {
             send(AppMessages.request(payload, seq: seq))
@@ -510,7 +507,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     }
 
     private func send(_ frame: DumlFrame) {
-        outbox += Tunnel.encode(channel: controlChannel.current, frame.encoded())
+        outbox += Tunnel.encode(channel: Tunnel.control, frame.encoded())
         flush()
     }
 

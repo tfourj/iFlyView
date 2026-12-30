@@ -145,8 +145,10 @@ struct Registration {
 // MARK: - 55 CC tunnel
 
 struct Tunnel {
-    /// The Goggles 3 use the first control channel, the N3 the second.
-    static let controls: [UInt16] = [22345, 30000]
+    /// The app always sends on this one. DJI Fly only sends file transfers on 30000.
+    static let control: UInt16 = 22345
+    /// The Goggles N3 send theirs on 30000.
+    static let incomingControls: [UInt16] = [control, 30000]
     static let video: UInt16 = 22346
     private static let maxPayload = 65_536
 
@@ -172,7 +174,7 @@ struct Tunnel {
                   | Int(buf[i + 6]) << 16 | Int(buf[i + 7]) << 24
             let channel = UInt16(buf[i + 2]) | UInt16(buf[i + 3]) << 8
             guard buf[i] == 0x55, buf[i + 1] == 0xCC,
-                  isAligned || channel == Self.video || Self.controls.contains(channel),
+                  isAligned || channel == Self.video || Self.incomingControls.contains(channel),
                   n <= Self.maxPayload
             else { i += 1; skippedBytes += 1; isAligned = false; continue }
             guard buf.count - i >= 8 + n else { break }
@@ -181,28 +183,6 @@ struct Tunnel {
             isAligned = true
         }
         if i > 0 { buf.removeFirst(i) }
-    }
-}
-
-/// The channel to send control messages on. Goggles that talk on 30000 may want answers there or on 22345,
-/// so registering takes turns until one is accepted.
-struct ControlChannel {
-    private static let triesPerChannel = 3
-    private(set) var current = Tunnel.controls[0]
-    private var heard: UInt16?
-
-    mutating func received(on channel: UInt16) {
-        guard heard == nil else { return }
-        heard = channel
-        current = channel
-    }
-
-    /// Call before registering, with the attempts so far.
-    mutating func prepare(attempts: Int, isAccepted: Bool) {
-        guard !isAccepted, let heard, heard != Tunnel.controls[0],
-              attempts > 0, attempts % Self.triesPerChannel == 0
-        else { return }
-        current = current == heard ? Tunnel.controls[0] : heard
     }
 }
 
