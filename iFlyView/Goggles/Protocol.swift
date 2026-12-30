@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - DUML control frames (carried on tunnel channel 0x49)
+// MARK: - DUML control frames (carried on the tunnel's control channel)
 
 struct DumlFrame {
     var src: UInt8, dst: UInt8, seq: UInt16
@@ -145,33 +145,35 @@ struct Registration {
 // MARK: - 55 CC tunnel
 
 struct Tunnel {
-    static let control: UInt8 = 0x49
-    static let video: UInt8 = 0x4A
+    /// The Goggles 3 use the first control channel, the N3 the second.
+    static let controls: [UInt16] = [22345, 30000]
+    static let video: UInt16 = 22346
     private static let maxPayload = 65_536
 
     private var buf: [UInt8] = []
     private(set) var skippedBytes = 0
 
-    static func encode(channel: UInt8, _ payload: [UInt8]) -> [UInt8] {
+    static func encode(channel: UInt16, _ payload: [UInt8]) -> [UInt8] {
         let n = UInt32(payload.count)
-        return [0x55, 0xCC, channel, 0x57,
+        return [0x55, 0xCC, UInt8(channel & 0xFF), UInt8(channel >> 8),
                 UInt8(n & 0xFF), UInt8(n >> 8 & 0xFF), UInt8(n >> 16 & 0xFF), UInt8(n >> 24)]
             + payload
     }
 
     /// Feed raw bytes; `emit` is called once per complete packet.
-    mutating func feed(_ bytes: ArraySlice<UInt8>, emit: (UInt8, [UInt8]) -> Void) {
+    mutating func feed(_ bytes: ArraySlice<UInt8>, emit: (UInt16, [UInt8]) -> Void) {
         buf += bytes
         var i = 0
         while buf.count - i >= 8 {
             let n = Int(buf[i + 4]) | Int(buf[i + 5]) << 8
                   | Int(buf[i + 6]) << 16 | Int(buf[i + 7]) << 24
-            guard buf[i] == 0x55, buf[i + 1] == 0xCC, buf[i + 3] == 0x57,
-                  buf[i + 2] == Self.control || buf[i + 2] == Self.video,
+            let channel = UInt16(buf[i + 2]) | UInt16(buf[i + 3]) << 8
+            guard buf[i] == 0x55, buf[i + 1] == 0xCC,
+                  channel == Self.video || Self.controls.contains(channel),
                   n <= Self.maxPayload
             else { i += 1; skippedBytes += 1; continue }
             guard buf.count - i >= 8 + n else { break }
-            emit(buf[i + 2], Array(buf[(i + 8)..<(i + 8 + n)]))
+            emit(channel, Array(buf[(i + 8)..<(i + 8 + n)]))
             i += 8 + n
         }
         if i > 0 { buf.removeFirst(i) }

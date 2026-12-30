@@ -264,6 +264,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private var session: EASession?
     private var outbox: [UInt8] = []
     private var tunnel = Tunnel()
+    /// The channel the goggles send control messages on, which they also expect answers on.
+    private var controlChannel = Tunnel.controls[0]
     private var assembler = AccessUnitAssembler()
     private static let readSize = 65_536
     private var readBuffer = [UInt8](repeating: 0, count: SessionWorker.readSize)
@@ -366,10 +368,11 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
                 hasReceived = true
                 AppLog.write("First bytes  \(AppLog.hex(readBuffer[0..<min(n, 24)]))")
             }
-            var packets: [(UInt8, [UInt8])] = []
+            var packets: [(UInt16, [UInt8])] = []
             tunnel.feed(readBuffer[0..<n]) { packets.append(($0, $1)) }
             for (channel, payload) in packets {
-                if channel == Tunnel.control {
+                if Tunnel.controls.contains(channel) {
+                    controlChannel = channel
                     DumlFrame.parseAll(payload).forEach(handleControl)
                 } else {
                     stats.videoPackets += 1
@@ -474,7 +477,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     }
 
     private func send(_ frame: DumlFrame) {
-        outbox += Tunnel.encode(channel: Tunnel.control, frame.encoded())
+        outbox += Tunnel.encode(channel: controlChannel, frame.encoded())
         flush()
     }
 
