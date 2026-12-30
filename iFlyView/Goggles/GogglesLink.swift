@@ -264,6 +264,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private var session: EASession?
     private var outbox: [UInt8] = []
     private var tunnel = Tunnel()
+    private var videoChannel = Tunnel.video
+    private var unknownPackets: [UInt16: Int] = [:]
     private var assembler = AccessUnitAssembler()
     private static let readSize = 65_536
     private var readBuffer = [UInt8](repeating: 0, count: SessionWorker.readSize)
@@ -366,18 +368,45 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
                 hasReceived = true
                 AppLog.write("First bytes  \(AppLog.hex(readBuffer[0..<min(n, 24)]))")
             }
-            var packets: [(UInt8, [UInt8])] = []
+            var packets: [(UInt16, [UInt8])] = []
             tunnel.feed(readBuffer[0..<n]) { packets.append(($0, $1)) }
             for (channel, payload) in packets {
-                if channel == Tunnel.control {
+                if Tunnel.incomingControls.contains(channel) {
                     DumlFrame.parseAll(payload).forEach(handleControl)
-                } else {
+                } else if channel == videoChannel || channel == Tunnel.video || isNewVideo(channel, payload) {
+                    if channel != videoChannel { useMainVideo() }
                     stats.videoPackets += 1
                     packetsSinceFrame += 1
                     handleVideo(payload)
+                } else {
+                    logUnknown(channel, payload)
                 }
             }
         }
+    }
+
+    /// Goggles can send a second video too, which `isNewVideo` may have found first.
+    private func useMainVideo() {
+        AppLog.write("Switching from video channel \(videoChannel) to \(Tunnel.video)")
+        videoChannel = Tunnel.video
+        assembler = AccessUnitAssembler()
+    }
+
+    /// Finds the video of goggles that send it on another channel.
+    private func isNewVideo(_ channel: UInt16, _ payload: [UInt8]) -> Bool {
+        guard stats.videoPackets == 0, startsH264(payload) else { return false }
+        logUnknown(channel, payload)
+        AppLog.write("Channel \(channel) looks like H.264, using it as video")
+        videoChannel = channel
+        return true
+    }
+
+    /// Logs the first packets of each channel the app doesn't know.
+    private func logUnknown(_ channel: UInt16, _ payload: [UInt8]) {
+        let count = unknownPackets[channel, default: 0] + 1
+        unknownPackets[channel] = count
+        guard count <= 3, unknownPackets.count <= 16 else { return }
+        AppLog.write("Unknown channel \(channel), \(payload.count) bytes  \(AppLog.hex(payload.prefix(32)))")
     }
 
     private func handleVideo(_ payload: [UInt8]) {
@@ -411,7 +440,10 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
         logFirst(frame)
         let wasAccepted = registration.isAccepted
         registration.handle(response: frame)
-        if registration.isAccepted, !wasAccepted, !isLive { onState(.connected, "Registered, no video yet") }
+        if registration.isAccepted, !wasAccepted {
+            AppLog.write("Registered after \(registration.attempts) tries")
+            if !isLive { onState(.connected, "Registered, no video yet") }
+        }
 
         guard let reply = AppMessages.reply(to: frame) else { return }
         send(reply)
@@ -454,7 +486,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
         let counts = """
             version \(registration.isVersionAccepted ? "ok" : "no"), tries \(registration.attempts), \
             identity \(stats.identityRequests), heartbeat \(stats.heartbeats)
-            control \(stats.controlFrames), video \(stats.videoPackets), skipped \(tunnel.skippedBytes)
+            control \(stats.controlFrames), video \(stats.videoPackets), \
+            unknown \(unknownPackets.values.reduce(0, +)), skipped \(tunnel.skippedBytes)
             """
         if reports % 10 == 0 { AppLog.write(counts.replacingOccurrences(of: "\n", with: ", ")) }
         reports += 1

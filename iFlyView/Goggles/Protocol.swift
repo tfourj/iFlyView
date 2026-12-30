@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - DUML control frames (carried on tunnel channel 0x49)
+// MARK: - DUML control frames (carried on the tunnel's control channel)
 
 struct DumlFrame {
     var src: UInt8, dst: UInt8, seq: UInt16
@@ -145,40 +145,56 @@ struct Registration {
 // MARK: - 55 CC tunnel
 
 struct Tunnel {
-    static let control: UInt8 = 0x49
-    static let video: UInt8 = 0x4A
+    /// The app always sends on this one. DJI Fly only sends file transfers on 30000.
+    static let control: UInt16 = 22345
+    /// The Goggles N3 send theirs on 30000.
+    static let incomingControls: [UInt16] = [control, 30000]
+    static let video: UInt16 = 22346
     private static let maxPayload = 65_536
 
     private var buf: [UInt8] = []
     private(set) var skippedBytes = 0
+    /// Whether the last packet ended where the next one starts. Only then is an unknown channel believable,
+    /// as video can contain 55 CC too.
+    private var isAligned = false
 
-    static func encode(channel: UInt8, _ payload: [UInt8]) -> [UInt8] {
+    static func encode(channel: UInt16, _ payload: [UInt8]) -> [UInt8] {
         let n = UInt32(payload.count)
-        return [0x55, 0xCC, channel, 0x57,
+        return [0x55, 0xCC, UInt8(channel & 0xFF), UInt8(channel >> 8),
                 UInt8(n & 0xFF), UInt8(n >> 8 & 0xFF), UInt8(n >> 16 & 0xFF), UInt8(n >> 24)]
             + payload
     }
 
     /// Feed raw bytes; `emit` is called once per complete packet.
-    mutating func feed(_ bytes: ArraySlice<UInt8>, emit: (UInt8, [UInt8]) -> Void) {
+    mutating func feed(_ bytes: ArraySlice<UInt8>, emit: (UInt16, [UInt8]) -> Void) {
         buf += bytes
         var i = 0
         while buf.count - i >= 8 {
             let n = Int(buf[i + 4]) | Int(buf[i + 5]) << 8
                   | Int(buf[i + 6]) << 16 | Int(buf[i + 7]) << 24
-            guard buf[i] == 0x55, buf[i + 1] == 0xCC, buf[i + 3] == 0x57,
-                  buf[i + 2] == Self.control || buf[i + 2] == Self.video,
+            let channel = UInt16(buf[i + 2]) | UInt16(buf[i + 3]) << 8
+            guard buf[i] == 0x55, buf[i + 1] == 0xCC,
+                  isAligned || channel == Self.video || Self.incomingControls.contains(channel),
                   n <= Self.maxPayload
-            else { i += 1; skippedBytes += 1; continue }
+            else { i += 1; skippedBytes += 1; isAligned = false; continue }
             guard buf.count - i >= 8 + n else { break }
-            emit(buf[i + 2], Array(buf[(i + 8)..<(i + 8 + n)]))
+            emit(channel, Array(buf[(i + 8)..<(i + 8 + n)]))
             i += 8 + n
+            isAligned = true
         }
         if i > 0 { buf.removeFirst(i) }
     }
 }
 
 // MARK: - H.264 access units
+
+/// Whether a packet starts with an H.264 slice, SPS or delimiter. Their first byte is odd, and even in H.265.
+func startsH264(_ b: [UInt8]) -> Bool {
+    guard let one = b.prefix(4).firstIndex(of: 1), one >= 2, b[..<one].allSatisfy({ $0 == 0 }),
+          b.count > one + 1, b[one + 1] & 0x80 == 0
+    else { return false }
+    return [1, 5, 7, 9].contains(b[one + 1] & 0x1F)
+}
 
 struct AccessUnitAssembler {
     private var buf: [UInt8] = []
