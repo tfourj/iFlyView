@@ -7,7 +7,7 @@
 | Goggles | USB | Wi-Fi |
 |---|:---:|:---:|
 | DJI Goggles 3 | ✅ | ⚠️ |
-| DJI Goggles N3 | ❓ | ❓ |
+| DJI Goggles N3 | ✅ | ❓ |
 | DJI Goggles 2 | ❓ | ❓ |
 | DJI Goggles Integra | ❓ | ❓ |
 

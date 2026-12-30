@@ -4,7 +4,7 @@
 
 # iFlyView
 
-Live view from DJI Goggles 3 on an iPhone or iPad, over USB and without DJI Fly.
+Live view from DJI Goggles 3 and N3 on an iPhone or iPad, over USB and without DJI Fly.
 
 </div>
 
