@@ -266,6 +266,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private var tunnel = Tunnel()
     /// The channel the goggles send control messages on, which they also expect answers on.
     private var controlChannel = Tunnel.controls[0]
+    private var videoChannel = Tunnel.video
+    private var unknownPackets: [UInt16: Int] = [:]
     private var assembler = AccessUnitAssembler()
     private static let readSize = 65_536
     private var readBuffer = [UInt8](repeating: 0, count: SessionWorker.readSize)
@@ -374,13 +376,32 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
                 if Tunnel.controls.contains(channel) {
                     controlChannel = channel
                     DumlFrame.parseAll(payload).forEach(handleControl)
-                } else {
+                } else if channel == videoChannel || isNewVideo(channel, payload) {
                     stats.videoPackets += 1
                     packetsSinceFrame += 1
                     handleVideo(payload)
+                } else {
+                    logUnknown(channel, payload)
                 }
             }
         }
+    }
+
+    /// Finds the video of goggles that send it on another channel.
+    private func isNewVideo(_ channel: UInt16, _ payload: [UInt8]) -> Bool {
+        guard stats.videoPackets == 0, startsH264(payload) else { return false }
+        logUnknown(channel, payload)
+        AppLog.write("Channel \(channel) looks like H.264, using it as video")
+        videoChannel = channel
+        return true
+    }
+
+    /// Logs the first packets of each channel the app doesn't know.
+    private func logUnknown(_ channel: UInt16, _ payload: [UInt8]) {
+        let count = unknownPackets[channel, default: 0] + 1
+        unknownPackets[channel] = count
+        guard count <= 3, unknownPackets.count <= 16 else { return }
+        AppLog.write("Unknown channel \(channel), \(payload.count) bytes  \(AppLog.hex(payload.prefix(32)))")
     }
 
     private func handleVideo(_ payload: [UInt8]) {
@@ -457,7 +478,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
         let counts = """
             version \(registration.isVersionAccepted ? "ok" : "no"), tries \(registration.attempts), \
             identity \(stats.identityRequests), heartbeat \(stats.heartbeats)
-            control \(stats.controlFrames), video \(stats.videoPackets), skipped \(tunnel.skippedBytes)
+            control \(stats.controlFrames), video \(stats.videoPackets), \
+            unknown \(unknownPackets.values.reduce(0, +)), skipped \(tunnel.skippedBytes)
             """
         if reports % 10 == 0 { AppLog.write(counts.replacingOccurrences(of: "\n", with: ", ")) }
         reports += 1
