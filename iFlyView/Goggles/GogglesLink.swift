@@ -375,7 +375,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
                 if Tunnel.controls.contains(channel) {
                     controlChannel.received(on: channel)
                     DumlFrame.parseAll(payload).forEach(handleControl)
-                } else if channel == videoChannel || isNewVideo(channel, payload) {
+                } else if channel == videoChannel || channel == Tunnel.video || isNewVideo(channel, payload) {
+                    if channel != videoChannel { useMainVideo() }
                     stats.videoPackets += 1
                     packetsSinceFrame += 1
                     handleVideo(payload)
@@ -384,6 +385,13 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
                 }
             }
         }
+    }
+
+    /// Goggles can send a second video too, which `isNewVideo` may have found first.
+    private func useMainVideo() {
+        AppLog.write("Switching from video channel \(videoChannel) to \(Tunnel.video)")
+        videoChannel = Tunnel.video
+        assembler = AccessUnitAssembler()
     }
 
     /// Finds the video of goggles that send it on another channel.
