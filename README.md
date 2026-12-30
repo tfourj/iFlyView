@@ -10,7 +10,7 @@ Live view from DJI Goggles 3 and N3 on an iPhone or iPad, over USB and without D
 
 <table align="center">
   <tr>
-    <th>TestFlight</th>
+    <th><s>TestFlight</s></th>
     <th>.ipa</th>
   </tr>
   <tr>
@@ -18,6 +18,8 @@ Live view from DJI Goggles 3 and N3 on an iPhone or iPad, over USB and without D
       <a href="https://iflyview.com/testflight">
         <img src=".github/assets/testflight_badge.png" alt="Join the beta on TestFlight" width="150" height="48">
       </a>
+      <br>
+      <sub>Temporarily unavailable</sub>
     </td>
     <td align="center">
       <a href="https://github.com/tfourj/iFlyView/releases/latest">
