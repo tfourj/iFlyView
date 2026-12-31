@@ -32,6 +32,9 @@ that the app acknowledges. This video has no keyframes, which iOS needs to start
 picture fills in within about a second. The goggles give out their Wi-Fi name and password over Bluetooth, once the
 phone is approved. In the simulator the app connects to `127.0.0.1` instead.
 
+Playing videos on the goggles (experimental) goes the other way over USB. The app encodes H.264, cuts it into DJI messages
+and sends them to the iFlyView mod on the goggles, which needs tinkerglass.
+
 In `iFlyView/`:
 
 - `App/`: app start, screen orientation and version
@@ -52,6 +55,8 @@ In `iFlyView/`:
   - `StatusPicture.swift`: Not Connected as a video frame, for Picture in Picture
   - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
   - `VideoStats.swift`: numbers for Stats for Nerds
+  - `GogglesPlayer.swift`: plays a video on the goggles and tests the cable's speed
+  - `VideoFileReader.swift`, `FrameEncoder.swift`: a video file as 1080p H.264
 - `UI/`: home screen, viewer and settings
   - `VideoView.swift`, `GogglesOutline.swift`: video layer and how it grows out of the goggles outline
   - `ConnectCard.swift`: steps of the connect helper

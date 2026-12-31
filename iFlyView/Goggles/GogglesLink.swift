@@ -53,6 +53,7 @@ final class GogglesLink: ObservableObject {
     @Published private(set) var detail = "No accessory"
 
     let video: VideoSink
+    let player: GogglesPlayer
     private let relay = GogglesRelay()
     private var worker: LinkWorker?
     private var source = LinkSource.current
@@ -64,6 +65,7 @@ final class GogglesLink: ObservableObject {
 
     init(video: VideoSink) {
         self.video = video
+        player = GogglesPlayer(relay: relay)
         let nc = NotificationCenter.default
         for name in [Notification.Name.EAAccessoryDidConnect, .EAAccessoryDidDisconnect] {
             observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
