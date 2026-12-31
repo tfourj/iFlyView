@@ -2,7 +2,8 @@ import AVKit
 import Combine
 
 /// Shows the video in a floating window, started from its button or by leaving the app during live video.
-/// iOS can only open it while there is a controller, so that exists only while the window is allowed.
+/// While there is a controller, iOS opens the window whenever an app with full-screen video is left, even with
+/// `canStartPictureInPictureAutomaticallyFromInline` off. So unless that is wanted, only the button makes one.
 /// Use from the main thread.
 final class PictureInPicture: NSObject, ObservableObject {
     #if MOCKUP
@@ -24,6 +25,8 @@ final class PictureInPicture: NSObject, ObservableObject {
     private let layer: AVSampleBufferDisplayLayer
     private var isAllowed = false
     private var isAutomatic = false
+    /// Set from the button until the window opens.
+    private var opening: DispatchWorkItem?
     private var controller: AVPictureInPictureController?
     private var observation: AnyCancellable?
     private let audioQueue = DispatchQueue(label: "audio session")
@@ -43,14 +46,27 @@ final class PictureInPicture: NSObject, ObservableObject {
         guard Self.isSupported else { return }
         self.isAllowed = isAllowed
         if isAllowed {
-            if controller == nil { makeController() }
             audioQueue.async { Self.activateAudio() }    // it can block for a moment
-        } else if isActive {
-            controller?.stopPictureInPicture()    // the controller goes once the window is gone
         } else {
-            removeController()
+            endOpening()
+            stop()    // the controller goes once the window is gone
         }
+        updateController()
         #endif
+    }
+
+    /// Whether leaving the app may open the window.
+    var opensWhenLeft: Bool { controller != nil && isPossible }
+
+    private func updateController() {
+        if isActive || opening != nil || (isAllowed && isAutomatic) {
+            if controller == nil { makeController() }
+            controller?.canStartPictureInPictureAutomaticallyFromInline = isAutomatic
+        } else {
+            observation = nil
+            controller = nil
+            isPossible = isAllowed    // the button makes one
+        }
     }
 
     private func makeController() {
@@ -58,35 +74,52 @@ final class PictureInPicture: NSObject, ObservableObject {
         let controller = AVPictureInPictureController(contentSource: source)
         controller.delegate = self
         controller.requiresLinearPlayback = true    // no skip buttons
-        controller.canStartPictureInPictureAutomaticallyFromInline = isAutomatic
+        self.controller = controller
         observation = controller.publisher(for: \.isPictureInPicturePossible)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.isPossible = $0 }
-        self.controller = controller
-    }
-
-    private func removeController() {
-        observation = nil
-        controller = nil
-        isPossible = false
+            .sink { [weak self] in
+                guard let self else { return }
+                isPossible = $0
+                if $0, opening != nil { self.controller?.startPictureInPicture() }
+            }
     }
 
     private func closed() {
         isActive = false
-        if !isAllowed { removeController() }
+        endOpening()
+        updateController()
         onStop()
     }
 
     /// Lets the window open by itself when the app is left.
     func setAutomatic(_ isOn: Bool) {
         isAutomatic = isOn
-        controller?.canStartPictureInPictureAutomaticallyFromInline = isOn
+        #if !MOCKUP
+        updateController()
+        #endif
     }
 
     func toggle() {
-        guard let controller else { return }
         AppLog.write("PiP button")
-        isActive ? controller.stopPictureInPicture() : controller.startPictureInPicture()
+        if isActive { return stop() }
+        guard isAllowed, opening == nil else { return }
+        let timeout = DispatchWorkItem { [weak self] in
+            AppLog.write("PiP did not open")
+            self?.endOpening()
+            self?.updateController()
+        }
+        opening = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timeout)
+        if let controller, controller.isPictureInPicturePossible {
+            controller.startPictureInPicture()
+        } else {
+            updateController()    // starts once it is possible
+        }
+    }
+
+    private func endOpening() {
+        opening?.cancel()
+        opening = nil
     }
 
     func stop() {
@@ -109,6 +142,7 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
         AppLog.write("PiP opening")
         isActive = true
+        endOpening()
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {

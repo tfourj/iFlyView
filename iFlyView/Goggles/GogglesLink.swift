@@ -118,7 +118,7 @@ final class GogglesLink: ObservableObject {
         // The window may open just after the app is left, and sharing the screen starts after a countdown.
         if source == .stream {
             suspendUnlessUsed(after: 6)
-        } else if video.pip.isPossible {
+        } else if video.pip.opensWhenLeft {
             suspendUnlessUsed()
         } else {
             suspend()
