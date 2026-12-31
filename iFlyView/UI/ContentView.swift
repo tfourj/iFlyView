@@ -95,7 +95,7 @@ struct ContentView: View {
 
     private var streamControls: StreamControls? {
         guard source == .stream else { return nil }
-        return StreamControls(player: link.player, screen: link.screen, isConnected: state == .connected)
+        return StreamControls(player: link.player, screen: link.screen, mod: link.mod, isConnected: state == .connected)
     }
 
     private var findGoggles: (() -> Void)? {

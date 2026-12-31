@@ -6,24 +6,28 @@ import SwiftUI
 struct StreamControls: View {
     @ObservedObject var player: GogglesPlayer
     @ObservedObject var screen: ScreenShare
+    @ObservedObject var mod: GogglesMod
     let isConnected: Bool
     @AppStorage(StreamBitrate.key) private var megabits = StreamBitrate.standard
     @State private var item: PhotosPickerItem?
     @State private var isLoading = false
     @State private var picker = BroadcastPicker()
 
+    private var isReady: Bool { isConnected && mod.status == .running }
+
     var body: some View {
         VStack(spacing: 12) {
+            if isConnected { modStatus }
             HStack(spacing: 12) {
                 PhotosPicker(selection: $item, matching: .videos) {
                     label(isLoading ? "Loading Video" : "Play Video", symbol: "film")
                 }
-                .disabled(!isConnected || isLoading || screen.isActive)
+                .disabled(!isReady || isLoading || screen.isActive)
                 Button(action: picker.open) {
                     label(screen.isActive ? "Stop Sharing" : "Share Screen",
                           symbol: screen.isActive ? "stop.fill" : "rectangle.on.rectangle")
                 }
-                .disabled(!isConnected && !screen.isActive)
+                .disabled(!isReady && !screen.isActive)
             }
             .buttonStyle(.plain)
             if !screen.status.isEmpty {
@@ -44,6 +48,26 @@ struct StreamControls: View {
                 if let movie { player.open(movie.url, megabits: megabits) }
             }
         }
+    }
+
+    private var modStatus: some View {
+        VStack(spacing: 4) {
+            switch mod.status {
+            case .checking:
+                Text("Looking for the iFlyView Mod").foregroundStyle(.secondary)
+            case .running:
+                Label("iFlyView Mod Running", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            case .silent:
+                Label("iFlyView Mod Not Running", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text("Start it on the goggles, under Mods. If it isn't there, install it first.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
+        .multilineTextAlignment(.center)
+        .accessibilityElement(children: .combine)
     }
 
     private func label(_ title: String, symbol: String) -> some View {
