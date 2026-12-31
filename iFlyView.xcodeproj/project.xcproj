@@ -19,8 +19,11 @@
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/iFlyView.app", "id": "8243C47630E0881400869300", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/ScreenShare.appex", "id": "8261017730E6BD2B0048D6E2", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "iFlyView/copy/Embed App Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
+    { "kind": "folder", "path": "Shared", "target-membership": [ "ScreenShare", "iFlyView" ] },
+    { "kind": "folder", "path": "ScreenShare", "target-membership": [ "ScreenShare" ] },
   ],
   "targets": [
     {
@@ -28,11 +31,18 @@
       "id": "8243C47530E0881400869300",
       "product": "Products/iFlyView.app",
       "product-type": "application",
+      "dependencies": [
+        "ScreenShare",
+      ],
       "build-phases": [
         "compile-sources",
         "frameworks",
         "resources",
         {
+          "kind": "copy",
+          "name": "Embed App Extensions",
+          "bundle-base-path": "plugins-directory",
+        }, {
           "kind": "script",
           "name": "Write Build Metadata",
           "input-paths": [
@@ -67,7 +77,7 @@
           "@executable_path/Frameworks",
         ],
         "MARKETING_VERSION": "$(APP_VERSION)",
-        "PRODUCT_BUNDLE_IDENTIFIER": "com.tfourj.iFlyView",
+        "PRODUCT_BUNDLE_IDENTIFIER": "$(APP_BUNDLE_ID)",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
@@ -77,10 +87,44 @@
         "SWIFT_VERSION": "5.0",
         "TARGETED_DEVICE_FAMILY": "1,2",
       },
+    }, {
+      "name": "ScreenShare",
+      "id": "8261017630E6BD2B0048D6E2",
+      "product": "Products/ScreenShare.appex",
+      "product-type": "app-extension",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "build-settings": {
+        "APPLICATION_EXTENSION_API_ONLY": "YES",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "$(APP_BUILD)",
+        "DEVELOPMENT_TEAM": "83KL373Z2M",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "ScreenShare-Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "iFlyView",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+          "@executable_path/../../Frameworks",
+        ],
+        "MARKETING_VERSION": "$(APP_VERSION)",
+        "PRODUCT_BUNDLE_IDENTIFIER": "$(APP_BUNDLE_ID).ScreenShare",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SKIP_INSTALL": "YES",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_DEFAULT_ACTOR_ISOLATION": "nonisolated",
+        "SWIFT_VERSION": "5.0",
+        "TARGETED_DEVICE_FAMILY": "1,2",
+      },
     },
   ],
   "build-settings": {
     "ALWAYS_SEARCH_USER_PATHS": "NO",
+    "APP_BUNDLE_ID": "com.tfourj.iFlyView",
     "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS": "YES",
     "CLANG_ANALYZER_NONNULL": "YES",
     "CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION": "YES_AGGRESSIVE",

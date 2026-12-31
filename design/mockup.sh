@@ -30,7 +30,7 @@ trap finish EXIT
 
 echo "Building"
 xcodebuild -quiet -project iFlyView.xcodeproj -scheme iFlyView -destination "id=$id" -derivedDataPath "$build/dd" \
-    PRODUCT_BUNDLE_IDENTIFIER="$app" SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG MOCKUP' build
+    APP_BUNDLE_ID="$app" SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG MOCKUP' build
 xcrun simctl bootstatus "$id" -b >/dev/null
 xcrun simctl install "$id" "$build/dd/Build/Products/Debug-iphonesimulator/iFlyView.app"
 
