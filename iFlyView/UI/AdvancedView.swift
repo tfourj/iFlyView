@@ -67,7 +67,7 @@ struct AdvancedView: View {
                 choice("USB Protocol", $usbProtocol, UsbProtocol.allCases, note: "Reconnects when changed") { $0.title }
                     .padding(.horizontal, 14)
                     .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                PlayerSettings()
+                PlayerSettings(close: close)
             }
         }
         .foregroundStyle(.white)

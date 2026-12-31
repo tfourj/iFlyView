@@ -21,8 +21,8 @@ final class FrameEncoder {
             kVTCompressionPropertyKey_AllowFrameReordering: false,
             kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_AutoLevel,
             kVTCompressionPropertyKey_AverageBitRate: bitrate,
-            // At most 1.5 times the average within half a second, so that keyframes don't fill the cable.
-            kVTCompressionPropertyKey_DataRateLimits: [bitrate * 3 / 32, 0.5],
+            // Within half a second at most 1.5 times the average, and no more than the cable takes.
+            kVTCompressionPropertyKey_DataRateLimits: [min(bitrate * 3 / 2, 14_000_000) / 16, 0.5],
             kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 2,
             kVTCompressionPropertyKey_ColorPrimaries: kCVImageBufferColorPrimaries_ITU_R_709_2,
             kVTCompressionPropertyKey_TransferFunction: kCVImageBufferTransferFunction_ITU_R_709_2,
@@ -47,9 +47,6 @@ final class FrameEncoder {
             emit(unit, UInt64(max(0, seconds) * 1_000_000), isKeyframe)
         }
     }
-
-    /// Waits for the frames that are still being encoded.
-    func finish() { VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid) }
 
     /// Start codes instead of lengths, and the parameter sets before each keyframe.
     private static func accessUnit(_ sample: CMSampleBuffer) -> ([UInt8], Bool)? {

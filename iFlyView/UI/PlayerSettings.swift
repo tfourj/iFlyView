@@ -1,8 +1,9 @@
 import PhotosUI
 import SwiftUI
 
-/// Plays a video on the goggles and tests the cable. Experimental, needs the iFlyView mod on the goggles.
+/// Opens a video on the goggles and tests the cable. Experimental, needs the iFlyView mod on the goggles.
 struct PlayerSettings: View {
+    let close: () -> Void
     @EnvironmentObject private var player: GogglesPlayer
     @AppStorage("playerMegabits") private var megabits = 8
     @State private var item: PhotosPickerItem?
@@ -26,8 +27,8 @@ struct PlayerSettings: View {
                 }
                 .padding(.vertical, 5)
                 line
-                if player.isBusy {
-                    row("Stop", symbol: "stop.fill") { player.stop() }
+                if player.isTesting {
+                    row("Stop", symbol: "stop.fill") { player.stopTest() }
                 } else {
                     PhotosPicker(selection: $item, matching: .videos) {
                         label(isLoading ? "Loading Video" : "Choose Video", symbol: "film")
@@ -39,10 +40,12 @@ struct PlayerSettings: View {
             }
             .padding(.horizontal, 14)
             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Text(player.status.isEmpty ? "Experimental, needs the iFlyView mod on the goggles" : player.status)
+            Text(player.testResult.isEmpty ? "Experimental, needs the iFlyView mod on the goggles"
+                 : player.testResult)
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
+        .onAppear { megabits = min(megabits, GogglesPlayer.bitrates.last!) }
         .onChange(of: item) { _, new in
             guard let new else { return }
             item = nil
@@ -50,7 +53,9 @@ struct PlayerSettings: View {
             Task {
                 let movie = try? await new.loadTransferable(type: PickedMovie.self)
                 isLoading = false
-                if let movie { player.play(movie.url, megabits: megabits) }
+                guard let movie else { return }
+                close()
+                player.open(movie.url, megabits: megabits)
             }
         }
     }
@@ -75,13 +80,16 @@ struct PlayerSettings: View {
 }
 
 /// A copy of the chosen video, which replaces the one before.
-private struct PickedMovie: Transferable {
+struct PickedMovie: Transferable {
     let url: URL
+
+    private static let folder = FileManager.default.temporaryDirectory.appending(path: "PickedMovie")
+
+    static func remove() { try? FileManager.default.removeItem(at: folder) }
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .movie) { received in
-            let folder = FileManager.default.temporaryDirectory.appending(path: "PickedMovie")
-            try? FileManager.default.removeItem(at: folder)
+            remove()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appending(path: received.file.lastPathComponent)
             try FileManager.default.copyItem(at: received.file, to: url)

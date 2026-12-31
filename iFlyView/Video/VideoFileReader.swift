@@ -1,9 +1,11 @@
 import AVFoundation
 
-/// Reads a video file as upright pictures that fill the goggles' panel, with black bars where needed.
-final class VideoFileReader {
-    private let reader: AVAssetReader
-    private let output: AVAssetReaderVideoCompositionOutput
+/// A video file whose pictures are read upright and made to fit the goggles' panel, with black bars where needed.
+struct VideoFile {
+    let duration: Double
+    private let asset: AVAsset
+    private let track: AVAssetTrack
+    private let composition: AVVideoComposition
 
     init(url: URL, size: CGSize) async throws {
         let asset = AVURLAsset(url: url)
@@ -33,7 +35,34 @@ final class VideoFileReader {
         composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
         composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
 
+        self.asset = asset
+        self.track = track
+        self.composition = composition
+        self.duration = duration.seconds
+    }
+
+    /// Reads from `start`, or from just before the end if that is later.
+    func reader(from start: Double) throws -> VideoFileReader {
+        try VideoFileReader(asset: asset, track: track, composition: composition,
+                            start: max(0, min(start, duration - 0.1)))
+    }
+}
+
+/// Reads the pictures of a `VideoFile` in order.
+final class VideoFileReader {
+    struct Frame {
+        let picture: CVPixelBuffer
+        /// Seconds from the start of the file.
+        let time: Double
+    }
+
+    private let reader: AVAssetReader
+    private let output: AVAssetReaderVideoCompositionOutput
+
+    fileprivate init(asset: AVAsset, track: AVAssetTrack, composition: AVVideoComposition, start: Double) throws {
         reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 90_000),
+                                       duration: .positiveInfinity)
         output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         ])
@@ -46,9 +75,11 @@ final class VideoFileReader {
     deinit { reader.cancelReading() }
 
     /// The next picture, nil at the end.
-    func next() -> (picture: CVPixelBuffer, time: CMTime)? {
-        guard let sample = output.copyNextSampleBuffer(), let picture = CMSampleBufferGetImageBuffer(sample)
-        else { return nil }
-        return (picture, CMSampleBufferGetPresentationTimeStamp(sample))
+    func next() throws -> Frame? {
+        guard let sample = output.copyNextSampleBuffer(), let picture = CMSampleBufferGetImageBuffer(sample) else {
+            if reader.status == .failed { throw reader.error ?? CocoaError(.fileReadUnknown) }
+            return nil
+        }
+        return Frame(picture: picture, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
     }
 }

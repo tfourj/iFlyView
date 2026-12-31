@@ -73,6 +73,10 @@ final class GogglesLink: ObservableObject {
             })
         }
         EAAccessoryManager.shared().registerForLocalNotifications()
+        player.onClose = { [weak self] in
+            guard let self else { return }
+            video.pip.setLive(state == .live)       // takes the audio session back
+        }
         video.pip.onStop = { [weak self] in self?.suspendUnlessWatched() }
     }
 

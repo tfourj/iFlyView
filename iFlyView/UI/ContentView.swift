@@ -59,6 +59,7 @@ struct ContentView: View {
                     .environmentObject(link.player)
                     .transition(.identity)
             }
+            PlayerOverlay(player: link.player)
             if let notice = video.notice { Toast(text: notice) }
         }
         .animation(.easeInOut(duration: 0.35), value: state)

@@ -33,7 +33,8 @@ picture fills in within about a second. The goggles give out their Wi-Fi name an
 phone is approved. In the simulator the app connects to `127.0.0.1` instead.
 
 Playing videos on the goggles (experimental) goes the other way over USB. The app encodes H.264, cuts it into DJI messages
-and sends them to the iFlyView mod on the goggles, which needs tinkerglass.
+and sends them to the iFlyView mod on the goggles, which needs tinkerglass. The
+phone plays the file as well, for the sound, and its clock says when each picture goes out.
 
 In `iFlyView/`:
 
@@ -46,7 +47,9 @@ In `iFlyView/`:
   - `ConnectHelper.swift`, `Pairing.swift`: finds goggles over Bluetooth, gets their Wi-Fi password and joins
   - `StallMonitor.swift`: finds out why Wi-Fi video paused
   - `Protocol.swift`: packets and video frames
-  - `GogglesRelay.swift`, `PlayerMessages.swift`: messages to and from the iFlyView mod
+  - `GogglesDisplay.swift`: connection to the goggles' display through the iFlyView mod
+  - `GogglesRelay.swift`, `PlayerMessages.swift`: its messages
+  - `CableTest.swift`: speed test of the USB connection
   - `MockFeed.swift`: drawn video in place of the goggles, only in mockup builds
 - `Video/`: what happens to the stream
   - `VideoSink.swift`, `Recorder.swift`: playback and recording
@@ -55,11 +58,12 @@ In `iFlyView/`:
   - `StatusPicture.swift`: Not Connected as a video frame, for Picture in Picture
   - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
   - `VideoStats.swift`: numbers for Stats for Nerds
-  - `GogglesPlayer.swift`: plays a video on the goggles and tests the cable's speed
+  - `GogglesPlayer.swift`, `PlaybackAudio.swift`: plays a video on the goggles, with the sound on the phone
   - `VideoFileReader.swift`, `FrameEncoder.swift`: a video file as 1080p H.264
 - `UI/`: home screen, viewer and settings
   - `VideoView.swift`, `GogglesOutline.swift`: video layer and how it grows out of the goggles outline
   - `ConnectCard.swift`: steps of the connect helper
+  - `PlayerScreen.swift`: controls of a playback
   - `PlayerSettings.swift`: Play on Goggles, in Advanced
   - `StatsOverlay.swift`: Stats for Nerds
 - `Resources/`: app icon, assets and privacy manifest
