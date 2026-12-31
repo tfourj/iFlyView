@@ -66,6 +66,7 @@ struct ContentView: View {
             }
             PlayerOverlay(player: link.player)
             if let notice = video.notice { Toast(text: notice) }
+            if AppVersion.isDebug { DebugLabel() }
         }
         .animation(.easeInOut(duration: 0.35), value: state)
         .animation(.easeInOut(duration: 0.25), value: video.notice)
@@ -279,6 +280,18 @@ struct HomeView: View {
         } else {
             image
         }
+    }
+}
+
+/// Always on screen in debug builds.
+private struct DebugLabel: View {
+    var body: some View {
+        Text("DEBUG")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.orange)
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .allowsHitTesting(false)
     }
 }
 
