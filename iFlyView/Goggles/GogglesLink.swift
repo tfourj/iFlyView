@@ -95,6 +95,7 @@ final class GogglesLink: ObservableObject {
             if screen.isActive { screen.resumeAudio() } else { updatePiP() }
         }
         video.pip.onStop = { [weak self] in self?.suspendUnlessUsed() }
+        updatePiP()
         screenObserver = screen.$isActive.dropFirst().removeDuplicates().sink { [weak self] isActive in
             DispatchQueue.main.async { if !isActive { self?.screenShareEnded() } }
         }
@@ -128,12 +129,15 @@ final class GogglesLink: ObservableObject {
         updatePiP()
     }
 
-    /// Picture in Picture is only for live view, and only while there is video. An open window gets some time first,
-    /// as the video often comes back.
-    private func updatePiP() {
+    /// Picture in Picture is only for live view, and only while there is video unless chosen otherwise. An open window
+    /// gets some time first, as the video often comes back. Call when the choice in Settings changes.
+    func updatePiP() {
         pipTimeout?.cancel()
         pipTimeout = nil
-        if source != .stream, state == .live { return video.pip.setAllowed(true) }
+        if source != .stream, state == .live || PictureInPicture.worksWithoutVideo {
+            if state != .live { video.showStatusIfEmpty() }
+            return video.pip.setAllowed(true)
+        }
         guard source != .stream, video.pip.isActive else { return video.pip.setAllowed(false) }
         let timeout = DispatchWorkItem { [weak self] in
             AppLog.write("PiP closed, no video")

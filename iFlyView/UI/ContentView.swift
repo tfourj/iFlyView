@@ -16,6 +16,7 @@ struct ContentView: View {
     @AppStorage(LinkSource.key) private var source = LinkSource.usb
     @AppStorage(UsbProtocol.key) private var usbProtocol = UsbProtocol.automatic
     @AppStorage(PictureInPicture.automaticKey) private var startsPiP = true
+    @AppStorage(PictureInPicture.withoutVideoKey) private var pipWithoutVideo = false
     @State private var isSettingsOpen = false
     @State private var settingsButton = CGRect.zero
 
@@ -75,6 +76,7 @@ struct ContentView: View {
         .onChange(of: source) { link.sourceChanged() }
         .onChange(of: usbProtocol) { link.usbProtocolChanged() }
         .onChange(of: startsPiP, initial: true) { video.pip.setAutomatic(startsPiP) }
+        .onChange(of: pipWithoutVideo) { link.updatePiP() }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task {

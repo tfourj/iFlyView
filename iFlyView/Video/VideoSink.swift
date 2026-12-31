@@ -88,6 +88,9 @@ final class VideoSink: ObservableObject {
         }
     }
 
+    /// Gives Picture in Picture something to show before the first session.
+    func showStatusIfEmpty() { queue.async { self.showStatus() } }
+
     private func showStatus() {
         guard !hasPicture else { return }
         renderer.flush(removingDisplayedImage: true) { [weak self] in

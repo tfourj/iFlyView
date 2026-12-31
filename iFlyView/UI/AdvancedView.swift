@@ -14,6 +14,7 @@ struct AdvancedView: View {
     @AppStorage(VideoSettings.smoothingKey) private var isSmooth = false
     @AppStorage(VideoSettings.statsKey) private var showsStats = false
     @AppStorage(PictureInPicture.automaticKey) private var startsPiP = true
+    @AppStorage(PictureInPicture.withoutVideoKey) private var pipWithoutVideo = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -44,6 +45,14 @@ struct AdvancedView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Start PiP Automatically")
                             note("When you leave the app")
+                        }
+                    }
+                    .padding(.vertical, 11)
+                    Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+                    Toggle(isOn: $pipWithoutVideo) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Show PiP Without Video")
+                            note("Off closes it after 10 seconds without video")
                         }
                     }
                     .padding(.vertical, 11)

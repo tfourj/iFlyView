@@ -12,6 +12,9 @@ final class PictureInPicture: NSObject, ObservableObject {
     #endif
 
     static let automaticKey = "automaticPiP"
+    static let withoutVideoKey = "pipWithoutVideo"
+    /// Whether the window may show the status while there is no video. Off unless changed in Advanced.
+    static var worksWithoutVideo: Bool { UserDefaults.standard.bool(forKey: withoutVideoKey) }
 
     @Published private(set) var isActive = false
     @Published private(set) var isPossible = false
