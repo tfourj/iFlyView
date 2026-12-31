@@ -60,7 +60,7 @@ struct StreamControls: View {
             case .silent:
                 Label("iFlyView Mod Not Running", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                Text("Start it on the goggles, under Mods. If it isn't there, install it first.")
+                Text("If it's installed, start it on the goggles, under Mods.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
