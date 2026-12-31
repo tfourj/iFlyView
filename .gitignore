@@ -1,2 +1,4 @@
 .testflight-build
+.testflight-build-2
+scripts/testflight-2.sh
 build/
