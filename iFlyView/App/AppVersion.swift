@@ -1,6 +1,12 @@
 import Foundation
 
 enum AppVersion {
+    /// The name under the app's icon, which a build can override.
+    static let name: String = {
+        let displayName = value("CFBundleDisplayName")
+        return displayName.isEmpty ? value("CFBundleName") : displayName
+    }()
+
     /// The label in About: the version, with the commit if the build has no release tag.
     static let display: String = {
         var version = value("CFBundleShortVersionString")
