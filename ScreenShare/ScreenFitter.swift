@@ -36,9 +36,10 @@ final class ScreenFitter {
 
     /// Scales first, because the screen has more pixels than the frame.
     func fit(_ screen: CVPixelBuffer, orientation: CGImagePropertyOrientation) -> CVPixelBuffer? {
+        // Held sideways, the screen arrives the other way round than ImageIO's names say.
         let turn: CFString? = switch orientation {
-        case .right, .rightMirrored: kVTRotation_CW90
-        case .left, .leftMirrored: kVTRotation_CCW90
+        case .right, .rightMirrored: kVTRotation_CCW90
+        case .left, .leftMirrored: kVTRotation_CW90
         case .down, .downMirrored: kVTRotation_180
         default: nil
         }
