@@ -1,5 +1,17 @@
 import Foundation
 
+/// The bitrate of what is sent to the goggles, in Mbit/s. The cable takes about 15.
+enum StreamBitrate {
+    static let key = "playerMegabits"
+    static let choices = [4, 8, 12]
+    static let standard = 8
+
+    static var current: Int {
+        let stored = UserDefaults.standard.integer(forKey: key)
+        return stored == 0 ? standard : min(stored, choices.last!)
+    }
+}
+
 /// The phone's side of a connection to PC Display on the goggles, through the iFlyView mod. For any thread.
 final class GogglesDisplay {
     static let width = 1920, height = 1080
@@ -20,6 +32,7 @@ final class GogglesDisplay {
     private var delay = 0.05
     private let clock = ContinuousClock()
     private var openedAt = ContinuousClock.now
+    private var task: Task<Void, Never>?       // only used on the main thread
 
     init(relay: GogglesRelay) {
         self.relay = relay
@@ -39,6 +52,32 @@ final class GogglesDisplay {
     var now: UInt64 {
         let (seconds, attoseconds) = (clock.now - lock.withLock { openedAt }).components
         return UInt64(seconds) * 1_000_000 + UInt64(attoseconds / 1_000_000_000_000)
+    }
+
+    /// What the cable takes in a quarter of a second. More than that waiting means it can't keep up.
+    static func backlogLimit(_ bitrate: Int) -> Int { max(150_000, bitrate / 32) }
+
+    /// Does one thing at a time with the goggles: ends the one before. Call from the main thread, where `finished` gets
+    /// the result or the error as text, nil if it was cancelled.
+    func run(_ work: @escaping (GogglesDisplay) async throws -> String,
+             finished: @escaping (String?) -> Void) -> Task<Void, Never> {
+        let previous = task
+        previous?.cancel()
+        let new = Task.detached(priority: .userInitiated) {
+            await previous?.value
+            let text = await self.result(of: work)
+            self.close()
+            AppLog.write("Goggles: \((text ?? "Stopped").replacingOccurrences(of: "\n", with: ", "))")
+            await MainActor.run { finished(text) }
+        }
+        task = new
+        return new
+    }
+
+    private func result(of work: (GogglesDisplay) async throws -> String) async -> String? {
+        do { return try await work(self) } catch {
+            return error is CancellationError || Task.isCancelled ? nil : error.localizedDescription
+        }
     }
 
     // MARK: Connection
@@ -151,5 +190,33 @@ final class GogglesDisplay {
         case .log(let line): AppLog.write("PC Display: \(line)")
         case .other, nil: break
         }
+    }
+}
+
+/// Once a second, what the goggles got.
+struct DisplayProgress {
+    /// Pictures the sender left out itself, nil if it doesn't know.
+    private var skipped: Int?
+    private var second: UInt64 = 0
+    private var last = (time: UInt64(0), shown: 0, bytes: 0)
+
+    init(skipped: Int? = nil) { self.skipped = skipped }
+
+    mutating func skip() { skipped = (skipped ?? 0) + 1 }
+
+    mutating func update(_ display: GogglesDisplay) -> String? {
+        let now = display.now
+        guard now / 1_000_000 > second else { return nil }
+        second = now / 1_000_000
+        let shown = display.framesShown, counts = display.stats
+        let seconds = Double(now - last.time) / 1_000_000
+        let rate = Double(max(0, counts.bytes - last.bytes)) * 8 / 1_000_000 / seconds
+        var text = String(format: "%.0f fps, %.1f Mbit/s, %.0f ms\n", Double(shown - last.shown) / seconds, rate,
+                          display.latency * 1000)
+        if let skipped { text += "\(skipped) skipped, " }
+        text += "\(counts.lost) lost, \(display.backlog / 1000) KB waiting"
+        last = (now, shown, counts.bytes)
+        if second % 5 == 0 { AppLog.write("Goggles: \(text.replacingOccurrences(of: "\n", with: ", "))") }
+        return text
     }
 }

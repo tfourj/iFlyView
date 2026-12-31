@@ -17,9 +17,6 @@ final class GogglesPlayer: ObservableObject {
     @Published private(set) var isTesting = false
     @Published private(set) var testResult = ""
 
-    /// Mbit/s. The cable takes about 15.
-    static let bitrates = [4, 8, 12]
-
     /// Has the sound, and the picture for the phone's screen.
     let phone = AVPlayer()
     /// Called after a playback, when the audio session is free again.
@@ -31,14 +28,15 @@ final class GogglesPlayer: ObservableObject {
     private var bitrate = 0
     private var observers: Set<AnyCancellable> = []
     private var seeks = 0
+    private var openings = 0
 
     // Set on the main thread, read by the task.
     private let lock = NSLock()
     private var seekTarget: Double?
     private var isPhoneSeeking = false
 
-    init(relay: GogglesRelay) {
-        display = GogglesDisplay(relay: relay)
+    init(display: GogglesDisplay) {
+        self.display = display
         phone.allowsExternalPlayback = false
         phone.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
@@ -54,10 +52,11 @@ final class GogglesPlayer: ObservableObject {
 
     func open(_ url: URL, megabits: Int) {
         self.url = url
-        bitrate = min(megabits, Self.bitrates.last!) * 1_000_000
+        bitrate = megabits * 1_000_000
         position = 0
         duration = 0
         isOpen = true
+        openings += 1
         PlaybackAudio.start()
         phone.replaceCurrentItem(with: AVPlayerItem(url: url))
         start()
@@ -114,11 +113,11 @@ final class GogglesPlayer: ObservableObject {
         guard !isTesting, !isOpen else { return }
         isTesting = true
         testResult = ""
-        run { display in
+        task = display.run { display in
             try await CableTest.run(on: display, progress: self.showTest)
         } finished: { text in
             self.isTesting = false
-            self.testResult = text
+            self.testResult = text ?? "Stopped"
         }
     }
 
@@ -134,8 +133,8 @@ final class GogglesPlayer: ObservableObject {
         guard let url, let item = phone.currentItem else { return }
         phase = .connecting
         stats = ""
-        let bitrate = bitrate, position = position
-        run { display in
+        let bitrate = bitrate, position = position, opening = openings
+        task = display.run { display in
             let size = CGSize(width: GogglesDisplay.width, height: GogglesDisplay.height)
             let file = try await VideoFile(url: url, size: size)
             try display.open()
@@ -148,28 +147,10 @@ final class GogglesPlayer: ObservableObject {
             }
             return try await self.stream(file, clock: item, bitrate: bitrate)
         } finished: { text in
+            guard self.isOpen, opening == self.openings else { return }
+            guard let text else { return self.close() }     // something else is on the goggles now
             self.phone.pause()
             self.phase = .failed(text)
-        }
-    }
-
-    /// Does one thing at a time with the goggles. `finished` isn't called for a playback that was closed.
-    private func run(_ work: @escaping (GogglesDisplay) async throws -> String,
-                     finished: @escaping (String) -> Void) {
-        let previous = task, display = display
-        previous?.cancel()
-        task = Task.detached(priority: .userInitiated) {
-            await previous?.value
-            var isCancelled = false
-            let text: String
-            do { text = try await work(display) } catch {
-                isCancelled = error is CancellationError || Task.isCancelled
-                text = isCancelled ? "Stopped" : error.localizedDescription
-            }
-            display.close()
-            AppLog.write("Player: \(text.replacingOccurrences(of: "\n", with: ", "))")
-            let ended = isCancelled
-            await MainActor.run { if !ended || self.isTesting { finished(text) } }
         }
     }
 
@@ -180,14 +161,13 @@ final class GogglesPlayer: ObservableObject {
                                          emit: { display.send($0, pts: $1, isKeyframe: $2) })
         else { throw GogglesDisplay.Failure("No video encoder") }
 
-        // What the cable takes in a quarter of a second. More means it can't keep up.
-        let backlogLimit = max(150_000, bitrate / 32)
+        let backlogLimit = GogglesDisplay.backlogLimit(bitrate)
         var reader: VideoFileReader?
         var next: VideoFileReader.Frame?
         var held: CVPixelBuffer?            // on the goggles now
         var isFresh = false                 // `held` was sent once, after seeking
         var lastSent: UInt64 = 0
-        var log = Progress()
+        var log = DisplayProgress(skipped: 0)
 
         func send(_ picture: CVPixelBuffer, isKeyframe: Bool = false) {
             let isRequested = display.takeKeyframeRequest()
@@ -230,12 +210,12 @@ final class GogglesPlayer: ObservableObject {
             }
             if early < -1 {                 // too slow a file to catch up picture by picture
                 try jump(to: clock + 0.3)
-                log.skipped += 1
+                log.skip()
                 continue
             }
             // A phone that is always late still shows some pictures.
             let isLate = early < -0.1 && display.now - lastSent < 250_000
-            if isLate || display.backlog > backlogLimit { log.skipped += 1 } else { send(frame.picture) }
+            if isLate || display.backlog > backlogLimit { log.skip() } else { send(frame.picture) }
             next = try reader?.next()
         }
     }
@@ -251,27 +231,5 @@ final class GogglesPlayer: ObservableObject {
     private func runningTime(of item: AVPlayerItem) -> Double? {
         guard !lock.withLock({ isPhoneSeeking }), let timebase = item.timebase, timebase.rate > 0 else { return nil }
         return timebase.time.seconds
-    }
-
-    /// Once a second, what the goggles got.
-    private struct Progress {
-        var skipped = 0
-        private var second: UInt64 = 0
-        private var last = (time: UInt64(0), shown: 0, bytes: 0)
-
-        mutating func update(_ display: GogglesDisplay) -> String? {
-            let now = display.now
-            guard now / 1_000_000 > second else { return nil }
-            second = now / 1_000_000
-            let shown = display.framesShown, counts = display.stats
-            let seconds = Double(now - last.time) / 1_000_000
-            let rate = Double(max(0, counts.bytes - last.bytes)) * 8 / 1_000_000 / seconds
-            let text = String(format: "%.0f fps, %.1f Mbit/s, %.0f ms\n%d skipped, %d lost, %d KB waiting",
-                              Double(shown - last.shown) / seconds, rate, display.latency * 1000, skipped, counts.lost,
-                              display.backlog / 1000)
-            last = (now, shown, counts.bytes)
-            if second % 5 == 0 { AppLog.write("Player: \(text.replacingOccurrences(of: "\n", with: ", "))") }
-            return text
-        }
     }
 }

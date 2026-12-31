@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Wi-Fi tuning, decoder, Picture in Picture, smoothing, stats and USB protocol, shown inside the settings card.
+/// Wi-Fi tuning, stream, decoder, Picture in Picture, smoothing, stats and USB protocol, shown inside the settings card.
 struct AdvancedView: View {
     let back: () -> Void
     let close: () -> Void
@@ -25,6 +25,7 @@ struct AdvancedView: View {
             .overlay { Text("Advanced").font(.title3.weight(.semibold)) }
 
             if source == .wifi { wifiTuning }
+            if source == .stream { StreamSettings() }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Decoder")
@@ -63,11 +64,10 @@ struct AdvancedView: View {
             .padding(.horizontal, 14)
             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-            if source == .usb {
+            if source != .wifi {
                 choice("USB Protocol", $usbProtocol, UsbProtocol.allCases, note: "Reconnects when changed") { $0.title }
                     .padding(.horizontal, 14)
                     .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                PlayerSettings(close: close)
             }
         }
         .foregroundStyle(.white)

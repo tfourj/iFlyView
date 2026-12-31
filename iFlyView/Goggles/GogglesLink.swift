@@ -5,15 +5,21 @@ import UIKit
 
 enum LinkState { case disconnected, connecting, connected, live }
 
-/// How the goggles are reached.
+/// How the goggles are reached: their live view over USB or Wi-Fi, or videos and the screen to them over USB.
 enum LinkSource: String, CaseIterable, Identifiable {
-    case usb, wifi
+    case usb, wifi, stream
 
     static let key = "linkSource"
     static var current: LinkSource { UserDefaults.standard.string(forKey: key).flatMap(LinkSource.init) ?? .usb }
 
     var id: Self { self }
-    var title: String { self == .usb ? "USB" : "Wi-Fi" }
+    var title: String {
+        switch self {
+        case .usb: return "USB"
+        case .wifi: return "Wi-Fi"
+        case .stream: return "Stream"
+        }
+    }
 }
 
 /// The accessory protocol to use over USB. Apart from automatic, these are the ones DJI Fly declares, in the order to
@@ -54,18 +60,22 @@ final class GogglesLink: ObservableObject {
 
     let video: VideoSink
     let player: GogglesPlayer
+    let screen: ScreenShare
     private let relay = GogglesRelay()
     private var worker: LinkWorker?
     private var source = LinkSource.current
     private var usbProtocol = UsbProtocol.current
     private var observers: [NSObjectProtocol] = []
+    private var screenObserver: AnyCancellable?
     private var isActive = false
     /// How many names the connected goggles stayed silent on.
     private var silentAttempts = 0
 
     init(video: VideoSink) {
         self.video = video
-        player = GogglesPlayer(relay: relay)
+        let display = GogglesDisplay(relay: relay)
+        player = GogglesPlayer(display: display)
+        screen = ScreenShare(display: display, bitrate: { StreamBitrate.current })
         let nc = NotificationCenter.default
         for name in [Notification.Name.EAAccessoryDidConnect, .EAAccessoryDidDisconnect] {
             observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -75,35 +85,53 @@ final class GogglesLink: ObservableObject {
         EAAccessoryManager.shared().registerForLocalNotifications()
         player.onClose = { [weak self] in
             guard let self else { return }
-            video.pip.setLive(state == .live)       // takes the audio session back
+            // The audio session was given up.
+            if screen.isActive { screen.resumeAudio() } else { video.pip.setLive(state == .live) }
         }
-        video.pip.onStop = { [weak self] in self?.suspendUnlessWatched() }
+        video.pip.onStop = { [weak self] in self?.suspendUnlessUsed() }
+        screenObserver = screen.$isActive.dropFirst().removeDuplicates().sink { [weak self] isActive in
+            DispatchQueue.main.async { if !isActive { self?.screenShareEnded() } }
+        }
     }
 
     func resume() {
         if !isActive { AppLog.write("App active") }
         isActive = true
+        if source == .stream { screen.listen() }
         connect()
     }
 
-    /// The app was left. Keeps the session if the video goes on in Picture in Picture.
+    /// The app was left. Keeps the session if the video goes on in Picture in Picture or the screen is shared.
     func enterBackground() {
         AppLog.write("App in background")
-        if video.pip.isActive { return }
-        // The window may open just after the app is left.
-        if state == .live, video.pip.isPossible { suspendUnlessWatched() } else { suspend() }
+        if isUsed { return }
+        // The window may open just after the app is left, and sharing the screen starts after a countdown.
+        if source == .stream {
+            suspendUnlessUsed(after: 6)
+        } else if state == .live, video.pip.isPossible {
+            suspendUnlessUsed()
+        } else {
+            suspend()
+        }
     }
 
-    private func suspendUnlessWatched() {
+    private var isUsed: Bool { video.pip.isActive || screen.isActive }
+
+    private func screenShareEnded() {
+        if UIApplication.shared.applicationState == .background { return suspendUnlessUsed() }
+        video.pip.setLive(state == .live)
+    }
+
+    private func suspendUnlessUsed(after seconds: Double = 2) {
         var task = UIBackgroundTaskIdentifier.invalid
         let endTask = {
             guard task != .invalid else { return }
             UIApplication.shared.endBackgroundTask(task)
             task = .invalid
         }
-        task = UIApplication.shared.beginBackgroundTask(withName: "Wait for PiP", expirationHandler: endTask)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            if UIApplication.shared.applicationState == .background, !self.video.pip.isActive { self.suspend() }
+        task = UIApplication.shared.beginBackgroundTask(withName: "Wait for use", expirationHandler: endTask)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            if UIApplication.shared.applicationState == .background, !self.isUsed { self.suspend() }
             endTask()
         }
     }
@@ -112,6 +140,7 @@ final class GogglesLink: ObservableObject {
         guard isActive else { return }
         AppLog.write("Link closed in background")
         isActive = false
+        screen.stopListening()
         video.stopRecording()
         worker?.cancel()
         worker = nil
@@ -121,9 +150,21 @@ final class GogglesLink: ObservableObject {
     /// Call when the choice in Settings changes.
     func sourceChanged() {
         guard source != .current else { return }
+        let wasWifi = source == .wifi
         source = .current
         AppLog.write("Connection: \(source.title)")
-        disconnect(source == .usb ? "No accessory" : "Wi-Fi")
+        if source == .stream {
+            video.stopRecording()
+            video.pip.stop()
+            screen.listen()
+        } else {
+            player.close()
+            player.stopTest()
+            screen.stop()
+            screen.stopListening()
+        }
+        guard wasWifi || source == .wifi else { return }        // the USB session stays
+        disconnect(source == .wifi ? "Wi-Fi" : "No accessory")
         connect()
     }
 
@@ -133,7 +174,7 @@ final class GogglesLink: ObservableObject {
         usbProtocol = .current
         silentAttempts = 0
         AppLog.write("USB protocol: \(usbProtocol.title)")
-        guard source == .usb else { return }
+        guard source != .wifi else { return }
         disconnect("No accessory")
         connect()
     }
@@ -146,7 +187,7 @@ final class GogglesLink: ObservableObject {
     }
 
     private func accessoriesChanged() {
-        guard source == .usb else { return }
+        guard source != .wifi else { return }
         if findGoggles() != nil { connect(); return }
         silentAttempts = 0
         disconnect("No accessory")

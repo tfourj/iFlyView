@@ -1,9 +1,9 @@
 # Building iFlyView
 
 1. Open `iFlyView.xcodeproj` in Xcode 27.3 or later.
-2. Pick your team and bundle ID under Signing & Capabilities. Hotspot Configuration, used to join the
-   goggles' Wi-Fi, needs a paid developer account. Without it, remove `iFlyView.entitlements` from the build settings and
-   the app shows the password to join by hand.
+2. Pick your team under Signing & Capabilities for both targets, and set your bundle ID as `APP_BUNDLE_ID` in the
+   project's build settings. Hotspot Configuration, used to join the goggles' Wi-Fi, needs a paid developer account.
+   Without it, remove `iFlyView.entitlements` from the build settings and the app shows the password to join by hand.
 3. Run it on an iPhone or iPad. The simulator can't connect to the goggles.
 
 The goggles take up the phone's only port, so turn on Connect via Network in Xcode's Devices window if you want logs.
@@ -32,9 +32,11 @@ that the app acknowledges. This video has no keyframes, which iOS needs to start
 picture fills in within about a second. The goggles give out their Wi-Fi name and password over Bluetooth, once the
 phone is approved. In the simulator the app connects to `127.0.0.1` instead.
 
-Playing videos on the goggles (experimental) goes the other way over USB. The app encodes H.264, cuts it into DJI messages
-and sends them to the iFlyView mod on the goggles, which needs tinkerglass. The
-phone plays the file as well, for the sound, and its clock says when each picture goes out.
+Stream mode (experimental) goes the other way over USB: the app cuts H.264 into DJI messages and sends them to the iFlyView
+mod on the goggles, which needs tinkerglass. For a video, the phone plays the file as well, for the sound, and its clock
+says when each picture goes out. The phone's screen comes from the `ScreenShare` broadcast extension. It encodes the
+pictures, because iOS doesn't let apps do that in the background, and hands them to the app over `127.0.0.1`. The app plays
+silence meanwhile, so that iOS keeps it running.
 
 In `iFlyView/`:
 
@@ -50,6 +52,7 @@ In `iFlyView/`:
   - `GogglesDisplay.swift`: connection to the goggles' display through the iFlyView mod
   - `GogglesRelay.swift`, `PlayerMessages.swift`: its messages
   - `CableTest.swift`: speed test of the USB connection
+  - `ScreenShare.swift`: passes the phone's screen from the extension on to the goggles
   - `MockFeed.swift`: drawn video in place of the goggles, only in mockup builds
 - `Video/`: what happens to the stream
   - `VideoSink.swift`, `Recorder.swift`: playback and recording
@@ -59,14 +62,19 @@ In `iFlyView/`:
   - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
   - `VideoStats.swift`: numbers for Stats for Nerds
   - `GogglesPlayer.swift`, `PlaybackAudio.swift`: plays a video on the goggles, with the sound on the phone
-  - `VideoFileReader.swift`, `FrameEncoder.swift`: a video file as 1080p H.264
+  - `VideoFileReader.swift`: a video file as 1080p pictures
+  - `SilentAudio.swift`: keeps the app running while the screen is shared
 - `UI/`: home screen, viewer and settings
   - `VideoView.swift`, `GogglesOutline.swift`: video layer and how it grows out of the goggles outline
   - `ConnectCard.swift`: steps of the connect helper
   - `PlayerScreen.swift`: controls of a playback
-  - `PlayerSettings.swift`: Play on Goggles, in Advanced
+  - `StreamControls.swift`, `StreamSettings.swift`: Stream mode on the home screen and in Advanced
   - `StatsOverlay.swift`: Stats for Nerds
 - `Resources/`: app icon, assets and privacy manifest
+
+`ScreenShare/` is the broadcast extension: `SampleHandler.swift` gets the screen from iOS, `ScreenFitter.swift` turns and
+scales it and `ScreenSender.swift` sends it to the app. `Shared/` is in both: the H.264 encoder and the messages between
+them.
 
 The app icon is `iFlyView/Resources/AppIcon.icon`; open it in Icon Composer to edit it. Its outline, the one on the home
 screen and `GogglesOutline.swift` are written by `design/gen.py`.
