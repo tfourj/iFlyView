@@ -132,16 +132,18 @@ final class GogglesLink: ObservableObject {
     /// Picture in Picture is only for live view, and only while there is video unless chosen otherwise. An open window
     /// gets some time first, as the video often comes back. Call when the choice in Settings changes.
     func updatePiP() {
-        pipTimeout?.cancel()
-        pipTimeout = nil
-        if source != .stream, state == .live || PictureInPicture.worksWithoutVideo {
-            if state != .live { video.showStatusIfEmpty() }
-            return video.pip.setAllowed(true)
+        let isAllowed = source != .stream && (state == .live || PictureInPicture.worksWithoutVideo)
+        if isAllowed || source == .stream || !video.pip.isActive {
+            pipTimeout?.cancel()
+            pipTimeout = nil
+            return video.pip.setAllowed(isAllowed)
         }
-        guard source != .stream, video.pip.isActive else { return video.pip.setAllowed(false) }
+        guard pipTimeout == nil else { return }    // trying to connect again doesn't give it more time
         let timeout = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            pipTimeout = nil
             AppLog.write("PiP closed, no video")
-            self?.video.pip.setAllowed(false)
+            video.pip.setAllowed(false)
         }
         pipTimeout = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeout)
