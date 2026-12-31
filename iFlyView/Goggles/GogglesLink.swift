@@ -53,6 +53,7 @@ final class GogglesLink: ObservableObject {
     @Published private(set) var detail = "No accessory"
 
     let video: VideoSink
+    private let relay = GogglesRelay()
     private var worker: LinkWorker?
     private var source = LinkSource.current
     private var usbProtocol = UsbProtocol.current
@@ -211,7 +212,8 @@ final class GogglesLink: ObservableObject {
         AppLog.write("Using \(name)")
         video.reset()
 
-        run(SessionWorker(accessory: accessory, protocolName: name, hasOtherNames: names.count > 1, video: video))
+        run(SessionWorker(accessory: accessory, protocolName: name, hasOtherNames: names.count > 1, video: video,
+                          relay: relay))
     }
 
     private func run(_ w: LinkWorker) {
@@ -261,6 +263,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private let protocolName: String
     private let hasOtherNames: Bool
     private let video: VideoSink
+    private let relay: GogglesRelay
     private var session: EASession?
     private var outbox: [UInt8] = []
     private var tunnel = Tunnel()
@@ -268,6 +271,8 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private var unknownPackets: [UInt16: Int] = [:]
     private var assembler = AccessUnitAssembler()
     private static let readSize = 65_536
+    /// How much of a video goes out before the next answer to the goggles.
+    private static let relaySize = 16_384
     private var readBuffer = [UInt8](repeating: 0, count: SessionWorker.readSize)
     private var seq: UInt16 = 0
     private var registration = Registration(openedAt: Date())
@@ -286,11 +291,12 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
     private var packetsSinceFrame = 0
     private var isStalled = false
 
-    init(accessory: EAAccessory, protocolName: String, hasOtherNames: Bool, video: VideoSink) {
+    init(accessory: EAAccessory, protocolName: String, hasOtherNames: Bool, video: VideoSink, relay: GogglesRelay) {
         self.accessory = accessory
         self.protocolName = protocolName
         self.hasOtherNames = hasOtherNames
         self.video = video
+        self.relay = relay
         super.init()
         name = "GogglesLink"
         qualityOfService = .userInteractive
@@ -318,6 +324,12 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
         let openedAt = Date()
         registration = Registration(openedAt: openedAt)
         onState(.connecting, "Session open, registering")
+        let runLoop = CFRunLoopGetCurrent()
+        let opening = relay.open { [weak self] in
+            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) { self?.flush() }
+            CFRunLoopWakeUp(runLoop)
+        }
+        defer { relay.close(opening) }
 
         while !isCancelled && !ended {
             autoreleasepool {
@@ -437,6 +449,7 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
 
     private func handleControl(_ frame: DumlFrame) {
         stats.controlFrames += 1
+        if relay.receive(frame) { return }
         logFirst(frame)
         let wasAccepted = registration.isAccepted
         registration.handle(response: frame)
@@ -513,7 +526,9 @@ final class SessionWorker: Thread, StreamDelegate, LinkWorker {
 
     private func flush() {
         guard let output = session?.outputStream else { return }
-        while !outbox.isEmpty, output.hasSpaceAvailable {
+        while output.hasSpaceAvailable {
+            if outbox.isEmpty { outbox = relay.next(Self.relaySize) }
+            guard !outbox.isEmpty else { return }
             let n = output.write(outbox, maxLength: outbox.count)
             guard n > 0 else { return }
             outbox.removeFirst(n)

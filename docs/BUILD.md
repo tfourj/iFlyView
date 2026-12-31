@@ -43,6 +43,7 @@ In `iFlyView/`:
   - `ConnectHelper.swift`, `Pairing.swift`: finds goggles over Bluetooth, gets their Wi-Fi password and joins
   - `StallMonitor.swift`: finds out why Wi-Fi video paused
   - `Protocol.swift`: packets and video frames
+  - `GogglesRelay.swift`, `PlayerMessages.swift`: messages to and from the iFlyView mod
   - `MockFeed.swift`: drawn video in place of the goggles, only in mockup builds
 - `Video/`: what happens to the stream
   - `VideoSink.swift`, `Recorder.swift`: playback and recording
