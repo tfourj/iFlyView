@@ -7,9 +7,11 @@
 | Goggles | USB | Wi-Fi |
 |---|:---:|:---:|
 | DJI Goggles 3 | ✅ | ⚠️ |
-| DJI Goggles N3 | ✅ | ❓ |
+| DJI Goggles N3 | ✅ | ❌ |
 | DJI Goggles 2 | ❓ | ❓ |
 | DJI Goggles Integra | ❓ | ❓ |
+
+The Goggles N3 have no Wi-Fi hardware.
 
 ## Phones and tablets
 
