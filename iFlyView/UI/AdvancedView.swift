@@ -39,7 +39,7 @@ struct AdvancedView: View {
             }
 
             VStack(spacing: 0) {
-                if PictureInPicture.isSupported {
+                if PictureInPicture.isSupported, source != .stream {
                     Toggle(isOn: $startsPiP) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Start PiP Automatically")

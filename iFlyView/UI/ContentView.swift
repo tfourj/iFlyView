@@ -74,8 +74,7 @@ struct ContentView: View {
         .onChange(of: orientation) { orientation.apply() }
         .onChange(of: source) { link.sourceChanged() }
         .onChange(of: usbProtocol) { link.usbProtocolChanged() }
-        .onChange(of: link.state) { video.pip.setLive(link.state == .live) }
-        .onChange(of: startsPiP && state == .live) { _, isOn in video.pip.setAutomatic(isOn) }
+        .onChange(of: startsPiP, initial: true) { video.pip.setAutomatic(startsPiP) }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task {

@@ -53,7 +53,11 @@ protocol LinkWorker: AnyObject {
 /// Call everything here from the main thread.
 final class GogglesLink: ObservableObject {
     @Published private(set) var state = LinkState.disconnected {
-        didSet { if state != oldValue { video.linkChanged(to: state) } }
+        didSet {
+            guard state != oldValue else { return }
+            video.linkChanged(to: state)
+            updatePiP()
+        }
     }
     /// Technical status. Hidden in the UI until you long-press the home screen.
     @Published private(set) var detail = "No accessory"
@@ -68,6 +72,8 @@ final class GogglesLink: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var screenObserver: AnyCancellable?
     private var isActive = false
+    /// Closes the window if the video stays away.
+    private var pipTimeout: DispatchWorkItem?
     /// How many names the connected goggles stayed silent on.
     private var silentAttempts = 0
 
@@ -86,7 +92,7 @@ final class GogglesLink: ObservableObject {
         player.onClose = { [weak self] in
             guard let self else { return }
             // The audio session was given up.
-            if screen.isActive { screen.resumeAudio() } else { video.pip.setLive(state == .live) }
+            if screen.isActive { screen.resumeAudio() } else { updatePiP() }
         }
         video.pip.onStop = { [weak self] in self?.suspendUnlessUsed() }
         screenObserver = screen.$isActive.dropFirst().removeDuplicates().sink { [weak self] isActive in
@@ -108,7 +114,7 @@ final class GogglesLink: ObservableObject {
         // The window may open just after the app is left, and sharing the screen starts after a countdown.
         if source == .stream {
             suspendUnlessUsed(after: 6)
-        } else if state == .live, video.pip.isPossible {
+        } else if video.pip.isPossible {
             suspendUnlessUsed()
         } else {
             suspend()
@@ -119,7 +125,22 @@ final class GogglesLink: ObservableObject {
 
     private func screenShareEnded() {
         if UIApplication.shared.applicationState == .background { return suspendUnlessUsed() }
-        video.pip.setLive(state == .live)
+        updatePiP()
+    }
+
+    /// Picture in Picture is only for live view, and only while there is video. An open window gets some time first,
+    /// as the video often comes back.
+    private func updatePiP() {
+        pipTimeout?.cancel()
+        pipTimeout = nil
+        if source != .stream, state == .live { return video.pip.setAllowed(true) }
+        guard source != .stream, video.pip.isActive else { return video.pip.setAllowed(false) }
+        let timeout = DispatchWorkItem { [weak self] in
+            AppLog.write("PiP closed, no video")
+            self?.video.pip.setAllowed(false)
+        }
+        pipTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeout)
     }
 
     private func suspendUnlessUsed(after seconds: Double = 2) {
@@ -155,7 +176,6 @@ final class GogglesLink: ObservableObject {
         AppLog.write("Connection: \(source.title)")
         if source == .stream {
             video.stopRecording()
-            video.pip.stop()
             screen.listen()
         } else {
             player.close()
@@ -163,6 +183,7 @@ final class GogglesLink: ObservableObject {
             screen.stop()
             screen.stopListening()
         }
+        updatePiP()
         guard wasWifi || source == .wifi else { return }        // the USB session stays
         disconnect(source == .wifi ? "Wi-Fi" : "No accessory")
         connect()

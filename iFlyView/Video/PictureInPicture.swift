@@ -2,6 +2,7 @@ import AVKit
 import Combine
 
 /// Shows the video in a floating window, started from its button or by leaving the app during live video.
+/// iOS can only open it while there is a controller, so that exists only while the window is allowed.
 /// Use from the main thread.
 final class PictureInPicture: NSObject, ObservableObject {
     #if MOCKUP
@@ -17,36 +18,65 @@ final class PictureInPicture: NSObject, ObservableObject {
     /// Called once the window is gone.
     var onStop: () -> Void = {}
 
+    private let layer: AVSampleBufferDisplayLayer
+    private var isAllowed = false
+    private var isAutomatic = false
     private var controller: AVPictureInPictureController?
     private var observation: AnyCancellable?
     private let audioQueue = DispatchQueue(label: "audio session")
 
     init(layer: AVSampleBufferDisplayLayer) {
+        self.layer = layer
         super.init()
         #if MOCKUP
         isPossible = true
-        return
-        #else
+        #endif
+    }
+
+    /// Allows the window, which needs an audio session however it is opened, or closes it.
+    /// Call it again when something else gave up the audio session.
+    func setAllowed(_ isAllowed: Bool) {
+        #if !MOCKUP
         guard Self.isSupported else { return }
+        self.isAllowed = isAllowed
+        if isAllowed {
+            if controller == nil { makeController() }
+            audioQueue.async { Self.activateAudio() }    // it can block for a moment
+        } else if isActive {
+            controller?.stopPictureInPicture()    // the controller goes once the window is gone
+        } else {
+            removeController()
+        }
+        #endif
+    }
+
+    private func makeController() {
         let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: layer, playbackDelegate: self)
         let controller = AVPictureInPictureController(contentSource: source)
         controller.delegate = self
         controller.requiresLinearPlayback = true    // no skip buttons
+        controller.canStartPictureInPictureAutomaticallyFromInline = isAutomatic
         observation = controller.publisher(for: \.isPictureInPicturePossible)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.isPossible = $0 }
         self.controller = controller
-        #endif
     }
 
-    /// Call when live video starts or ends. The window needs an audio session, however it is opened.
-    func setLive(_ isLive: Bool) {
-        guard controller != nil, isLive else { return }
-        audioQueue.async { Self.activateAudio() }    // it can block for a moment
+    private func removeController() {
+        observation = nil
+        controller = nil
+        isPossible = false
     }
 
-    /// Lets the window open by itself when the app is left. Only wanted during live video.
+    private func closed() {
+        isActive = false
+        if !isAllowed { removeController() }
+        onStop()
+    }
+
+    /// Lets the window open by itself when the app is left.
     func setAutomatic(_ isOn: Bool) {
+        isAutomatic = isOn
         controller?.canStartPictureInPictureAutomaticallyFromInline = isOn
     }
 
@@ -85,14 +115,12 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
     func pictureInPictureController(_ controller: AVPictureInPictureController,
                                     failedToStartPictureInPictureWithError error: Error) {
         AppLog.write("PiP failed: \(error.localizedDescription)")
-        isActive = false
-        onStop()
+        closed()
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         AppLog.write("PiP stopped")
-        isActive = false
-        onStop()
+        closed()
     }
 
     func pictureInPictureController(
