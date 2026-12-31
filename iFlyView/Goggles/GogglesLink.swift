@@ -57,6 +57,7 @@ final class GogglesLink: ObservableObject {
             guard state != oldValue else { return }
             video.linkChanged(to: state)
             updatePiP()
+            updateMod()
         }
     }
     /// Technical status. Hidden in the UI until you long-press the home screen.
@@ -65,6 +66,7 @@ final class GogglesLink: ObservableObject {
     let video: VideoSink
     let player: GogglesPlayer
     let screen: ScreenShare
+    let mod: GogglesMod
     private let relay = GogglesRelay()
     private var worker: LinkWorker?
     private var source = LinkSource.current
@@ -81,6 +83,7 @@ final class GogglesLink: ObservableObject {
         self.video = video
         let display = GogglesDisplay(relay: relay)
         player = GogglesPlayer(display: display)
+        mod = GogglesMod(display: display)
         screen = ScreenShare(display: display, bitrate: { StreamBitrate.current })
         let nc = NotificationCenter.default
         for name in [Notification.Name.EAAccessoryDidConnect, .EAAccessoryDidDisconnect] {
@@ -127,6 +130,10 @@ final class GogglesLink: ObservableObject {
     private func screenShareEnded() {
         if UIApplication.shared.applicationState == .background { return suspendUnlessUsed() }
         updatePiP()
+    }
+
+    private func updateMod() {
+        mod.setAsking(source == .stream && (state == .connected || state == .live))
     }
 
     /// Picture in Picture is only for live view, and only while there is video unless chosen otherwise. An open window
@@ -190,6 +197,7 @@ final class GogglesLink: ObservableObject {
             screen.stopListening()
         }
         updatePiP()
+        updateMod()
         guard wasWifi || source == .wifi else { return }        // the USB session stays
         disconnect(source == .wifi ? "Wi-Fi" : "No accessory")
         connect()

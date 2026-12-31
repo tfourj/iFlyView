@@ -25,6 +25,7 @@ final class GogglesDisplay {
     private let lock = NSLock()
     private var counts = RelayStats()
     private var hasAnswered = false
+    private var answeredAt: ContinuousClock.Instant?
     private var isReady = false
     private var failure: String?
     private var needsKeyframe = false
@@ -33,6 +34,7 @@ final class GogglesDisplay {
     private let clock = ContinuousClock()
     private var openedAt = ContinuousClock.now
     private var task: Task<Void, Never>?       // only used on the main thread
+    private var running = 0                    // this too
 
     init(relay: GogglesRelay) {
         self.relay = relay
@@ -46,6 +48,10 @@ final class GogglesDisplay {
     var framesShown: Int { lock.withLock { shown } }
     /// Seconds from encoding a picture until the goggles have it on screen.
     var latency: Double { lock.withLock { delay } }
+    /// When the mod last sent something.
+    var lastAnswer: ContinuousClock.Instant? { lock.withLock { answeredAt } }
+    /// Whether something is being sent to the goggles. Use from the main thread.
+    var isBusy: Bool { running > 0 }
     /// Bytes that wait for the cable.
     var backlog: Int { relay.backlog }
     /// Microseconds since the connection started.
@@ -63,12 +69,16 @@ final class GogglesDisplay {
              finished: @escaping (String?) -> Void) -> Task<Void, Never> {
         let previous = task
         previous?.cancel()
+        running += 1
         let new = Task.detached(priority: .userInitiated) {
             await previous?.value
             let text = await self.result(of: work)
             self.close()
             AppLog.write("Goggles: \((text ?? "Stopped").replacingOccurrences(of: "\n", with: ", "))")
-            await MainActor.run { finished(text) }
+            await MainActor.run {
+                self.running -= 1
+                finished(text)
+            }
         }
         task = new
         return new
@@ -145,6 +155,11 @@ final class GogglesDisplay {
 
     func sendProbe(_ data: [UInt8]) { relay.send(data, .probe) }
 
+    /// Has the mod send its counts, which shows that it runs. Leaves PC Display alone. Call from the main thread.
+    func askMod() { if !isBusy { relay.send([], .probe) } }
+
+    func forgetAnswer() { lock.withLock { answeredAt = nil } }
+
     /// Whether the goggles asked for a keyframe since the last call.
     func takeKeyframeRequest() -> Bool {
         lock.withLock {
@@ -158,7 +173,10 @@ final class GogglesDisplay {
     }
 
     private func handle(_ flags: RelayFormat.Flags, _ data: [UInt8]) {
-        lock.withLock { hasAnswered = true }
+        lock.withLock {
+            hasAnswered = true
+            answeredAt = .now
+        }
         if flags.contains(.stats) {
             if let new = RelayStats(data) { lock.withLock { counts = new } }
         } else if flags.contains(.needsKeyframe) {

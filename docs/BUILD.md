@@ -51,6 +51,7 @@ In `iFlyView/`:
   - `Protocol.swift`: packets and video frames
   - `GogglesDisplay.swift`: connection to the goggles' display through the iFlyView mod
   - `GogglesRelay.swift`, `PlayerMessages.swift`: its messages
+  - `GogglesMod.swift`: finds out whether the mod runs
   - `CableTest.swift`: speed test of the USB connection
   - `ScreenShare.swift`: passes the phone's screen from the extension on to the goggles
   - `MockFeed.swift`: drawn video in place of the goggles, only in mockup builds
