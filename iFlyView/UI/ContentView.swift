@@ -56,6 +56,7 @@ struct ContentView: View {
                 SettingsOverlay(source: settingsButton, findGoggles: findGoggles) {
                     isSettingsOpen = false
                 }
+                    .environmentObject(link.player)
                     .transition(.identity)
             }
             if let notice = video.notice { Toast(text: notice) }

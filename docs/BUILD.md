@@ -60,6 +60,7 @@ In `iFlyView/`:
 - `UI/`: home screen, viewer and settings
   - `VideoView.swift`, `GogglesOutline.swift`: video layer and how it grows out of the goggles outline
   - `ConnectCard.swift`: steps of the connect helper
+  - `PlayerSettings.swift`: Play on Goggles, in Advanced
   - `StatsOverlay.swift`: Stats for Nerds
 - `Resources/`: app icon, assets and privacy manifest
 
