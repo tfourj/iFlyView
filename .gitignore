@@ -2,3 +2,5 @@
 .testflight-build-2
 scripts/testflight-2.sh
 build/
+xcuserdata/
+**/xcshareddata/xcschemes/
