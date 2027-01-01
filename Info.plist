@@ -12,6 +12,8 @@
 	<string>Finds your goggles nearby and gets their Wi-Fi password.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Receives the live view from your goggles over Wi-Fi.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Plays slow motion videos at full speed on your goggles.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

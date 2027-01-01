@@ -65,6 +65,7 @@ In `iFlyView/`:
   - `PictureInPicture.swift`: floating video window, which keeps the session open in the background
   - `VideoStats.swift`: numbers for Stats for Nerds
   - `GogglesPlayer.swift`, `PlaybackAudio.swift`: plays a video on the goggles, with the sound on the phone
+  - `PickedMovie.swift`: gets the chosen video from Photos, slow motion at full speed
   - `VideoFileReader.swift`: a video file as 1080p pictures
   - `SilentAudio.swift`: keeps the app running while the screen is shared
 - `UI/`: home screen, viewer and settings

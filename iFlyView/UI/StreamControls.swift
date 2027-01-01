@@ -20,7 +20,8 @@ struct StreamControls: View {
             if isConnected { modStatus }
             HStack(spacing: 12) {
                 // Otherwise Photos can convert the video, which may lower its frame rate.
-                PhotosPicker(selection: $item, matching: .videos, preferredItemEncoding: .current) {
+                PhotosPicker(selection: $item, matching: .videos, preferredItemEncoding: .current,
+                             photoLibrary: .shared()) {
                     label(isLoading ? "Loading Video" : "Play Video", symbol: "film")
                 }
                 .disabled(!isReady || isLoading || screen.isActive)
@@ -44,7 +45,7 @@ struct StreamControls: View {
             item = nil
             isLoading = true
             Task {
-                let movie = try? await new.loadTransferable(type: PickedMovie.self)
+                let movie = await PickedMovie.load(new)
                 isLoading = false
                 if let movie { player.open(movie.url, megabits: megabits) }
             }
@@ -95,24 +96,5 @@ private struct BroadcastPicker: UIViewRepresentable {
 
     func open() {
         for case let button as UIButton in view.subviews { button.sendActions(for: .touchUpInside) }
-    }
-}
-
-/// A copy of the chosen video, which replaces the one before.
-struct PickedMovie: Transferable {
-    let url: URL
-
-    private static let folder = FileManager.default.temporaryDirectory.appending(path: "PickedMovie")
-
-    static func remove() { try? FileManager.default.removeItem(at: folder) }
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .movie) { received in
-            remove()
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appending(path: received.file.lastPathComponent)
-            try FileManager.default.copyItem(at: received.file, to: url)
-            return PickedMovie(url: url)
-        }
     }
 }
