@@ -7,7 +7,7 @@ enum StreamBitrate {
     static let choices = [4, 8, 12, 20, 30, 50]
     /// The most with small messages.
     static let smallLimit = 12
-    static let standard = 8
+    static let standard = 20
 
     static var current: Int {
         let stored = UserDefaults.standard.integer(forKey: key)
