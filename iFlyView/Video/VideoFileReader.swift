@@ -17,6 +17,7 @@ struct VideoFile {
         let (natural, transform, rate, duration) = try await (
             track.load(.naturalSize), track.load(.preferredTransform), track.load(.nominalFrameRate),
             asset.load(.duration))
+        AppLog.write(String(format: "Video file: %.0fx%.0f, %.2f fps", natural.width, natural.height, rate))
         let shown = CGRect(origin: .zero, size: natural).applying(transform)
         let scale = min(size.width / shown.width, size.height / shown.height)
         let fit = transform

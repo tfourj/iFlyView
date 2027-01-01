@@ -143,6 +143,7 @@ final class GogglesPlayer: ObservableObject {
             let standard = GogglesDisplay.standardRate
             let isFast = file.rate > Double(standard) + 1 && bitrate == wanted
             let maxRate = isFast ? try await display.usableFrameRate() : standard
+            AppLog.write("Sending up to \(maxRate) fps at \(bitrate / 1_000_000) Mbit/s")
             await MainActor.run {
                 guard self.isOpen, self.phone.currentItem === item else { return }
                 self.duration = file.duration
