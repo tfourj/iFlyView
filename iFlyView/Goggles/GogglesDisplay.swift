@@ -1,7 +1,7 @@
 import Foundation
 
-/// The bitrate of what is sent to the goggles, in Mbit/s. The cable takes about 15 with small messages, and more than 60
-/// with large ones.
+/// The bitrate of what is sent to the goggles, in Mbit/s. Tested up to 24 with small messages
+/// and up to 96 with large ones.
 enum StreamBitrate {
     static let key = "playerMegabits"
     static let choices = [4, 8, 12, 20, 30, 50]
