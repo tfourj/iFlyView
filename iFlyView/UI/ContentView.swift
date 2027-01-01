@@ -16,11 +16,16 @@ struct ContentView: View {
     @AppStorage(LinkSource.key) private var source = LinkSource.usb
     @AppStorage(UsbProtocol.key) private var usbProtocol = UsbProtocol.automatic
     @AppStorage(PictureInPicture.automaticKey) private var startsPiP = true
+    @AppStorage(PictureInPicture.withoutVideoKey) private var pipWithoutVideo = false
     @State private var isSettingsOpen = false
     @State private var settingsButton = CGRect.zero
 
     /// The splash is the home screen as it looks when not connected, whatever the link is doing.
-    private var state: LinkState { isStarting ? .disconnected : link.state }
+    /// While streaming to the goggles, their live view isn't shown.
+    private var state: LinkState {
+        if isStarting { return .disconnected }
+        return source == .stream && link.state == .live ? .connected : link.state
+    }
     private var reveal: Reveal { state == .live ? revealStep : .hidden }
     private var canSearch: Bool {
         source == .wifi && !isStarting && link.state == .disconnected && phase != .background
@@ -41,7 +46,7 @@ struct ContentView: View {
             } else {
                 HomeView(state: state, detail: link.detail, isStarting: isStarting,
                          isOutlineShown: isOutlineShown, outlineAngle: outlineAngle,
-                         showsStatus: helper.step == .idle,
+                         showsStatus: helper.step == .idle, streamControls: streamControls,
                          reveal: reveal, outlineFrame: $outlineFrame,
                          isSettingsOpen: $isSettingsOpen, settingsButton: $settingsButton)
                     .transition(.opacity)
@@ -56,9 +61,12 @@ struct ContentView: View {
                 SettingsOverlay(source: settingsButton, findGoggles: findGoggles) {
                     isSettingsOpen = false
                 }
+                    .environmentObject(link.player)
                     .transition(.identity)
             }
+            PlayerOverlay(player: link.player)
             if let notice = video.notice { Toast(text: notice) }
+            if AppVersion.isDebug { DebugLabel() }
         }
         .animation(.easeInOut(duration: 0.35), value: state)
         .animation(.easeInOut(duration: 0.25), value: video.notice)
@@ -68,8 +76,8 @@ struct ContentView: View {
         .onChange(of: orientation) { orientation.apply() }
         .onChange(of: source) { link.sourceChanged() }
         .onChange(of: usbProtocol) { link.usbProtocolChanged() }
-        .onChange(of: link.state) { video.pip.setLive(link.state == .live) }
-        .onChange(of: startsPiP && link.state == .live) { _, isOn in video.pip.setAutomatic(isOn) }
+        .onChange(of: startsPiP, initial: true) { video.pip.setAutomatic(startsPiP) }
+        .onChange(of: pipWithoutVideo) { link.updatePiP() }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task {
@@ -84,6 +92,11 @@ struct ContentView: View {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             if !Task.isCancelled { video.notice = nil }
         }
+    }
+
+    private var streamControls: StreamControls? {
+        guard source == .stream else { return nil }
+        return StreamControls(player: link.player, screen: link.screen, mod: link.mod, isConnected: state == .connected)
     }
 
     private var findGoggles: (() -> Void)? {
@@ -135,6 +148,8 @@ struct HomeView: View {
     let outlineAngle: Double
     /// Off while the connect card is in its place.
     let showsStatus: Bool
+    /// Only in Stream mode.
+    let streamControls: StreamControls?
     let reveal: Reveal
     @Binding var outlineFrame: CGRect
     @Binding var isSettingsOpen: Bool
@@ -193,7 +208,7 @@ struct HomeView: View {
     }
 
     private var content: some View {
-        VStack(spacing: 40) {
+        VStack(spacing: streamControls == nil ? 40 : 28) {
             outline
                 .accessibilityHidden(true)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { outlineFrame = $0 }
@@ -202,6 +217,8 @@ struct HomeView: View {
                 status
                     .opacity(reveal == .zooming || !showsStatus ? 0 : 1)
                     .animation(.easeOut(duration: 0.25), value: reveal)
+                    .transition(.opacity)
+                streamControls
                     .transition(.opacity)
             }
         }
@@ -213,7 +230,7 @@ struct HomeView: View {
                 if isConnected { Circle().fill(.green).frame(width: 8, height: 8) }
                 titleText
             }
-            if isConnected {
+            if isConnected, streamControls == nil {
                 Text("Waiting for Video")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -263,6 +280,18 @@ struct HomeView: View {
         } else {
             image
         }
+    }
+}
+
+/// Always on screen in debug builds.
+private struct DebugLabel: View {
+    var body: some View {
+        Text("DEBUG")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.orange)
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .allowsHitTesting(false)
     }
 }
 

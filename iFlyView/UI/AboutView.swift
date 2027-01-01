@@ -20,7 +20,7 @@ struct AboutView: View {
             .padding(.bottom, 46)
 
             VStack(spacing: 3) {
-                Text("iFlyView").font(.title3.weight(.semibold))
+                Text(AppVersion.name).font(.title3.weight(.semibold))
                 Text(AppVersion.display)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)

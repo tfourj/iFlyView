@@ -49,6 +49,7 @@ final class VideoSink: ObservableObject {
             let new = VideoSettings.current
             self?.queue.async { self?.settings = new }
         }
+        queue.async { self.showStatus() }    // for Picture in Picture before the first session
     }
 
     func enqueue(accessUnit: [UInt8]) {

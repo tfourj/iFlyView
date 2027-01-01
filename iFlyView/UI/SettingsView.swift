@@ -214,7 +214,7 @@ private struct SettingsContent: View {
                 HStack {
                     Text("Connection")
                     Spacer()
-                    if source == .wifi { Text("Experimental") }
+                    if source != .usb { Text("Experimental") }
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

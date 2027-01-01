@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Wi-Fi tuning, decoder, Picture in Picture, smoothing, stats and USB protocol, shown inside the settings card.
+/// Wi-Fi tuning, stream, decoder, Picture in Picture, smoothing, stats and USB protocol, shown inside the settings card.
 struct AdvancedView: View {
     let back: () -> Void
     let close: () -> Void
@@ -14,6 +14,7 @@ struct AdvancedView: View {
     @AppStorage(VideoSettings.smoothingKey) private var isSmooth = false
     @AppStorage(VideoSettings.statsKey) private var showsStats = false
     @AppStorage(PictureInPicture.automaticKey) private var startsPiP = true
+    @AppStorage(PictureInPicture.withoutVideoKey) private var pipWithoutVideo = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -25,6 +26,7 @@ struct AdvancedView: View {
             .overlay { Text("Advanced").font(.title3.weight(.semibold)) }
 
             if source == .wifi { wifiTuning }
+            if source == .stream { StreamSettings() }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Decoder")
@@ -38,11 +40,19 @@ struct AdvancedView: View {
             }
 
             VStack(spacing: 0) {
-                if PictureInPicture.isSupported {
+                if PictureInPicture.isSupported, source != .stream {
                     Toggle(isOn: $startsPiP) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Start PiP Automatically")
                             note("When you leave the app")
+                        }
+                    }
+                    .padding(.vertical, 11)
+                    Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+                    Toggle(isOn: $pipWithoutVideo) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Show PiP Without Video")
+                            note("Off closes it after 10 seconds without video")
                         }
                     }
                     .padding(.vertical, 11)
@@ -63,7 +73,7 @@ struct AdvancedView: View {
             .padding(.horizontal, 14)
             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-            if source == .usb {
+            if source != .wifi {
                 choice("USB Protocol", $usbProtocol, UsbProtocol.allCases, note: "Reconnects when changed") { $0.title }
                     .padding(.horizontal, 14)
                     .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

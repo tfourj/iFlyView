@@ -17,13 +17,18 @@ struct DumlFrame {
         return c
     }
 
+    private static let crc16Table: [UInt16] = (0..<256).map { byte in
+        (0..<8).reduce(UInt16(byte)) { c, _ in (c & 1) != 0 ? (c >> 1) ^ 0x8408 : c >> 1 }
+    }
+
     static func crc16(_ bytes: ArraySlice<UInt8>) -> UInt16 {
-        var c: UInt16 = 0x3692
-        for b in bytes {
-            c ^= UInt16(b)
-            for _ in 0..<8 { c = (c & 1) != 0 ? (c >> 1) ^ 0x8408 : c >> 1 }
+        crc16Table.withUnsafeBufferPointer { table in
+            bytes.withUnsafeBufferPointer { bytes in
+                var c: UInt16 = 0x3692
+                for b in bytes { c = c >> 8 ^ table[Int(UInt8(truncatingIfNeeded: c) ^ b)] }
+                return c
+            }
         }
-        return c
     }
 
     func encoded() -> [UInt8] {
@@ -32,6 +37,27 @@ struct DumlFrame {
         f.append(Self.crc8(f[...]))
         f += [src, dst, UInt8(seq & 0xFF), UInt8(seq >> 8),
               (isResponse ? 0x80 : 0) | (ackType & 3) << 5, cmdSet, cmdId]
+        f += payload
+        let crc = Self.crc16(f[...])
+        f += [UInt8(crc & 0xFF), UInt8(crc >> 8)]
+        return f
+    }
+
+    /// What DJI's v1 format, the one of `encoded`, takes as payload.
+    static let maxPayload = 1023 - 13
+
+    /// The same message in DJI's v2 format, which holds up to 65535 bytes. Only for requests that want no answer.
+    func encodedV2() -> [UInt8] {
+        let n = 29 + payload.count
+        func address(_ packed: UInt8) -> [UInt8] { [packed >> 5, packed & 0x1F] }
+        var f: [UInt8] = [0x55, 0x18, 0x08, UInt8(n & 0xFF), UInt8(n >> 8), 0x60, 0]
+        f.reserveCapacity(n)
+        f += [UInt8(seq & 0xFF), UInt8(seq >> 8), 0, 0]
+        // Each address is followed by a machine, which v1 doesn't have.
+        f += [0] + address(src) + [0, 0, 0]
+        f += [0] + address(dst) + [0, 0, 0]
+        f.append(Self.crc8(f[...]))
+        f += [cmdSet, cmdId, 0]
         f += payload
         let crc = Self.crc16(f[...])
         f += [UInt8(crc & 0xFF), UInt8(crc >> 8)]
