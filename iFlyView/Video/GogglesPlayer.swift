@@ -19,6 +19,9 @@ final class GogglesPlayer: ObservableObject {
 
     /// Has the sound, and the picture for the phone's screen.
     let phone = AVPlayer()
+    /// Has the picture instead of `phone` while `showsPreview`.
+    let preview = PicturePreview()
+    @Published private(set) var showsPreview = false
     /// Called after a playback, when the audio session is free again.
     var onClose: () -> Void = {}
 
@@ -57,6 +60,8 @@ final class GogglesPlayer: ObservableObject {
         duration = 0
         isOpen = true
         openings += 1
+        showsPreview = false
+        preview.clear()
         PlaybackAudio.start()
         phone.replaceCurrentItem(with: AVPlayerItem(url: url))
         start()
@@ -144,13 +149,20 @@ final class GogglesPlayer: ObservableObject {
             let isFast = file.rate > Double(standard) + 1 && bitrate == wanted
             let maxRate = isFast ? try await display.usableFrameRate() : standard
             AppLog.write("Sending up to \(maxRate) fps at \(bitrate / 1_000_000) Mbit/s")
+            let usesPreview = file.rate > Double(standard) + 1
+            if usesPreview { try await self.waitUntilReady(item) }
             await MainActor.run {
                 guard self.isOpen, self.phone.currentItem === item else { return }
+                if usesPreview {
+                    for track in item.tracks where track.assetTrack?.mediaType == .video { track.isEnabled = false }
+                    self.showsPreview = true
+                }
                 self.duration = file.duration
                 self.phase = .ready
                 self.seek(to: position, thenPlays: true)
             }
-            return try await self.stream(file, clock: item, bitrate: bitrate, maxRate: maxRate)
+            return try await self.stream(file, clock: item, bitrate: bitrate, maxRate: maxRate,
+                                         preview: usesPreview ? self.preview : nil)
         } finished: { text in
             guard self.isOpen, opening == self.openings else { return }
             guard let text else { return self.close() }     // something else is on the goggles now
@@ -159,9 +171,14 @@ final class GogglesPlayer: ObservableObject {
         }
     }
 
+    /// An item has no tracks before.
+    private func waitUntilReady(_ item: AVPlayerItem) async throws {
+        for _ in 0..<250 where item.status == .unknown { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
     /// Sends pictures until the task is cancelled or the connection ends.
     private func stream(_ file: VideoFile, clock item: AVPlayerItem, bitrate: Int,
-                        maxRate: Int) async throws -> String {
+                        maxRate: Int, preview: PicturePreview?) async throws -> String {
         let display = display, standardRate = GogglesDisplay.standardRate
         guard let encoder = FrameEncoder(width: GogglesDisplay.width, height: GogglesDisplay.height, bitrate: bitrate,
                                          frameRate: maxRate > standardRate ? maxRate : nil,
@@ -182,6 +199,7 @@ final class GogglesPlayer: ObservableObject {
             lastSent = max(lastSent + 1, display.now)
             encoder.encode(picture, time: CMTime(value: Int64(lastSent), timescale: 1_000_000),
                            forcesKeyframe: isKeyframe || isRequested)
+            preview?.show(picture)
             held = picture
         }
         func jump(to target: Double) throws {

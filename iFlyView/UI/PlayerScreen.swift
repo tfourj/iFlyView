@@ -28,7 +28,7 @@ private struct PlayerScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            PhonePicture(player: player.phone)
+            PhonePicture(player: player.phone, preview: player.preview.layer, showsPreview: player.showsPreview)
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             Color.black.opacity(areControlsShown ? 0.45 : 0).ignoresSafeArea()
@@ -143,17 +143,30 @@ private struct PlayerScreen: View {
 
 private struct PhonePicture: UIViewRepresentable {
     let player: AVPlayer
+    let preview: AVSampleBufferDisplayLayer
+    let showsPreview: Bool
 
     final class LayerView: UIView {
+        var preview: CALayer?
         override class var layerClass: AnyClass { AVPlayerLayer.self }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            preview?.frame = bounds
+            CATransaction.commit()
+        }
     }
 
     func makeUIView(context: Context) -> LayerView {
         let view = LayerView()
         (view.layer as? AVPlayerLayer)?.player = player
+        view.preview = preview
+        view.layer.addSublayer(preview)
         view.isUserInteractionEnabled = false
         return view
     }
 
-    func updateUIView(_ view: LayerView, context: Context) {}
+    func updateUIView(_ view: LayerView, context: Context) { preview.isHidden = !showsPreview }
 }

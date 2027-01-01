@@ -67,6 +67,7 @@ In `iFlyView/`:
   - `GogglesPlayer.swift`, `PlaybackAudio.swift`: plays a video on the goggles, with the sound on the phone
   - `PickedMovie.swift`: gets the chosen video from Photos, slow motion at full speed
   - `VideoFileReader.swift`: a video file as 1080p pictures
+  - `PicturePreview.swift`: shows those on the phone for videos above 60 fps, which are too much to decode twice
   - `SilentAudio.swift`: keeps the app running while the screen is shared
 - `UI/`: home screen, viewer and settings
   - `VideoView.swift`, `GogglesOutline.swift`: video layer and how it grows out of the goggles outline
