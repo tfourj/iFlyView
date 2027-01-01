@@ -133,12 +133,13 @@ final class GogglesPlayer: ObservableObject {
         guard let url, let item = phone.currentItem else { return }
         phase = .connecting
         stats = ""
-        let bitrate = bitrate, position = position, opening = openings
+        let wanted = bitrate, position = position, opening = openings
         task = display.run { display in
             let size = CGSize(width: GogglesDisplay.width, height: GogglesDisplay.height)
             let file = try await VideoFile(url: url, size: size)
             try display.open()
             try await display.prepareForVideo()
+            let bitrate = try await display.usableBitrate(wanted)
             await MainActor.run {
                 guard self.isOpen, self.phone.currentItem === item else { return }
                 self.duration = file.duration

@@ -1,9 +1,12 @@
 import Foundation
 
-/// The bitrate of what is sent to the goggles, in Mbit/s. The cable takes about 15.
+/// The bitrate of what is sent to the goggles, in Mbit/s. The cable takes about 15 with small messages, and more than 60
+/// with large ones.
 enum StreamBitrate {
     static let key = "playerMegabits"
-    static let choices = [4, 8, 12]
+    static let choices = [4, 8, 12, 20, 30, 50]
+    /// The most with small messages.
+    static let smallLimit = 12
     static let standard = 8
 
     static var current: Int {
@@ -112,6 +115,20 @@ final class GogglesDisplay {
         try await wait(for: { hasAnswered }, asking: ping, otherwise: Self.noAnswer)
         try await wait(for: { isReady }, asking: { relay.send(PlayerMessages.configure(id: 1)) },
                        otherwise: "PC Display did not answer")
+    }
+
+    /// The bitrate to use, in bit/s: lower than `wanted` if that needs large messages and they don't get through.
+    func usableBitrate(_ wanted: Int) async throws -> Int {
+        let limit = StreamBitrate.smallLimit * 1_000_000
+        guard wanted > limit else { return wanted }
+        for attempt in 0..<20 {
+            if stats.takesLargeMessages { return wanted }
+            if attempt % 6 == 0 { ping() }          // the mod only sends its counts when they changed
+            try await Task.sleep(for: .milliseconds(100))
+            try check()
+        }
+        AppLog.write("Large messages don't get through, using \(StreamBitrate.smallLimit) Mbit/s")
+        return limit
     }
 
     /// Drops what is still queued. The mod ends PC Display's connection when it hears of a new session.
