@@ -153,7 +153,8 @@ final class GogglesDisplay {
                    isKeyframe ? [.video, .keyframe] : .video)
     }
 
-    func sendProbe(_ data: [UInt8]) { relay.send(data, .probe) }
+    /// Sends the data as one message.
+    func sendProbe(_ data: [UInt8]) { relay.send(data, .probe, chunkSize: data.count) }
 
     /// Has the mod send its counts, which shows that it runs. Leaves PC Display alone. Call from the main thread.
     func askMod() { if !isBusy { relay.send([], .probe) } }
@@ -178,7 +179,15 @@ final class GogglesDisplay {
             answeredAt = .now
         }
         if flags.contains(.stats) {
-            if let new = RelayStats(data) { lock.withLock { counts = new } }
+            guard let new = RelayStats(data) else { return }
+            let isFirst = lock.withLock {
+                defer { counts = new }
+                return new.takesLargeMessages && !counts.takesLargeMessages
+            }
+            if isFirst {
+                relay.useLargeMessages()
+                AppLog.write("Large messages get through")
+            }
         } else if flags.contains(.needsKeyframe) {
             lock.withLock { needsKeyframe = true }
         } else if flags.contains(.closed) {
