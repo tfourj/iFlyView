@@ -17,13 +17,18 @@ struct DumlFrame {
         return c
     }
 
+    private static let crc16Table: [UInt16] = (0..<256).map { byte in
+        (0..<8).reduce(UInt16(byte)) { c, _ in (c & 1) != 0 ? (c >> 1) ^ 0x8408 : c >> 1 }
+    }
+
     static func crc16(_ bytes: ArraySlice<UInt8>) -> UInt16 {
-        var c: UInt16 = 0x3692
-        for b in bytes {
-            c ^= UInt16(b)
-            for _ in 0..<8 { c = (c & 1) != 0 ? (c >> 1) ^ 0x8408 : c >> 1 }
+        crc16Table.withUnsafeBufferPointer { table in
+            bytes.withUnsafeBufferPointer { bytes in
+                var c: UInt16 = 0x3692
+                for b in bytes { c = c >> 8 ^ table[Int(UInt8(truncatingIfNeeded: c) ^ b)] }
+                return c
+            }
         }
-        return c
     }
 
     func encoded() -> [UInt8] {
