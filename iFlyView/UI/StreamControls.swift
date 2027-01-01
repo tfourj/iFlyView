@@ -19,7 +19,8 @@ struct StreamControls: View {
         VStack(spacing: 12) {
             if isConnected { modStatus }
             HStack(spacing: 12) {
-                PhotosPicker(selection: $item, matching: .videos) {
+                // Otherwise Photos can convert the video, which may lower its frame rate.
+                PhotosPicker(selection: $item, matching: .videos, preferredItemEncoding: .current) {
                     label(isLoading ? "Loading Video" : "Play Video", symbol: "film")
                 }
                 .disabled(!isReady || isLoading || screen.isActive)
