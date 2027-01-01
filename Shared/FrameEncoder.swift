@@ -16,13 +16,15 @@ final class FrameEncoder {
         guard let session else { return nil }
         self.session = session
         self.emit = emit
+        // What the cable takes with small messages, and with large ones a bit less than H.264 allows for 1080p60.
+        let peak = bitrate > 12_000_000 ? 60_000_000 : 14_000_000
         let settings: [CFString: Any] = [
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
             kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_AutoLevel,
             kVTCompressionPropertyKey_AverageBitRate: bitrate,
-            // Within half a second at most 1.5 times the average, and no more than the cable takes.
-            kVTCompressionPropertyKey_DataRateLimits: [min(bitrate * 3 / 2, 14_000_000) / 16, 0.5],
+            // Within half a second at most 1.5 times the average.
+            kVTCompressionPropertyKey_DataRateLimits: [min(bitrate * 3 / 2, peak) / 16, 0.5],
             kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 2,
             kVTCompressionPropertyKey_ColorPrimaries: kCVImageBufferColorPrimaries_ITU_R_709_2,
             kVTCompressionPropertyKey_TransferFunction: kCVImageBufferTransferFunction_ITU_R_709_2,
