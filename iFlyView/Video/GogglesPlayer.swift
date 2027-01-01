@@ -138,22 +138,20 @@ final class GogglesPlayer: ObservableObject {
         guard let url, let item = phone.currentItem else { return }
         phase = .connecting
         stats = ""
-        let wanted = bitrate, position = position, opening = openings
+        let bitrate = bitrate, position = position, opening = openings
         task = display.run { display in
             let size = CGSize(width: GogglesDisplay.width, height: GogglesDisplay.height)
             let file = try await VideoFile(url: url, size: size)
             try display.open()
             try await display.prepareForVideo()
-            let bitrate = try await display.usableBitrate(wanted)
             let standard = GogglesDisplay.standardRate
-            let isFast = file.rate > Double(standard) + 1 && bitrate == wanted
+            let isFast = file.rate > Double(standard) + 1
             let maxRate = isFast ? try await display.usableFrameRate() : standard
             AppLog.write("Sending up to \(maxRate) fps at \(bitrate / 1_000_000) Mbit/s")
-            let usesPreview = file.rate > Double(standard) + 1
-            if usesPreview { try await self.waitUntilReady(item) }
+            if isFast { try await self.waitUntilReady(item) }
             await MainActor.run {
                 guard self.isOpen, self.phone.currentItem === item else { return }
-                if usesPreview {
+                if isFast {
                     for track in item.tracks where track.assetTrack?.mediaType == .video { track.isEnabled = false }
                     self.showsPreview = true
                 }
@@ -162,7 +160,7 @@ final class GogglesPlayer: ObservableObject {
                 self.seek(to: position, thenPlays: true)
             }
             return try await self.stream(file, clock: item, bitrate: bitrate, maxRate: maxRate,
-                                         preview: usesPreview ? self.preview : nil)
+                                         preview: isFast ? self.preview : nil)
         } finished: { text in
             guard self.isOpen, opening == self.openings else { return }
             guard let text else { return self.close() }     // something else is on the goggles now

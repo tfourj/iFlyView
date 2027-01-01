@@ -15,10 +15,8 @@ enum RelayFormat {
         static let closed = Flags(rawValue: 4)
     }
 
-    /// What fits in a v1 message, which always works.
-    static let chunkSize = 1000
-    /// With v2 messages, if they get through. The mod takes no more.
-    static let largeChunkSize = 7800
+    /// Data in each message. The mod takes no more.
+    static let chunkSize = 7800
     static let headerSize = 10
     /// The address of the mod on DJI's bus, which none of DJI's services uses.
     static let address: UInt8 = 0x1E
@@ -27,8 +25,7 @@ enum RelayFormat {
     static let toPhone: UInt8 = 0x02
 
     /// The tunnel packets of one record.
-    static func packets(_ data: [UInt8], flags: Flags, session: UInt8, record: UInt32, chunkSize: Int = chunkSize,
-                        seq: inout UInt16) -> [[UInt8]] {
+    static func packets(_ data: [UInt8], flags: Flags, session: UInt8, record: UInt32, seq: inout UInt16) -> [[UInt8]] {
         let count = max(1, (data.count + chunkSize - 1) / chunkSize)
         return (0..<count).map { index in
             let part = data[(index * chunkSize)..<min((index + 1) * chunkSize, data.count)]
@@ -40,8 +37,7 @@ enum RelayFormat {
             let frame = DumlFrame(src: AppMessages.app, dst: address, seq: seq, isResponse: false, ackType: 0,
                                   cmdSet: cmdSet, cmdId: toGoggles, payload: payload)
             seq &+= 1
-            let isLarge = payload.count > DumlFrame.maxPayload
-            return Tunnel.encode(channel: Tunnel.control, isLarge ? frame.encodedV2() : frame.encoded())
+            return Tunnel.encode(channel: Tunnel.control, frame.encodedV2())
         }
     }
 }
@@ -71,24 +67,19 @@ struct RelayAssembler {
 /// What the mod has counted since the session started.
 struct RelayStats: Equatable {
     var messages = 0, records = 0, lost = 0, bytes = 0
-    /// Data in the largest message, 0 if the mod is too old to tell.
-    var largest = 0
-    /// The most pictures a second that the goggles show, 0 if the mod is too old to tell.
+    /// The most pictures a second that the goggles show, 0 until the mod told.
     var refreshRate = 0
-
-    var takesLargeMessages: Bool { largest >= RelayFormat.largeChunkSize }
 
     init() {}
 
     init?(_ b: [UInt8]) {
-        guard b.count >= 20 else { return nil }
+        guard b.count >= 24 else { return nil }
         func number(_ at: Int) -> Int { b[at..<at + 4].reversed().reduce(0) { $0 << 8 | Int($1) } }
         messages = number(0)
         records = number(4)
         lost = number(8)
         bytes = number(12) | number(16) << 32
-        if b.count >= 24 { largest = number(20) }
-        if b.count >= 28 { refreshRate = number(24) }
+        refreshRate = number(20)
     }
 }
 
@@ -106,7 +97,6 @@ final class GogglesRelay {
     private var session = UInt8.random(in: 0...255)
     private var record: UInt32 = 0
     private var seq: UInt16 = 0
-    private var chunkSize = RelayFormat.chunkSize
     private var assembler = RelayAssembler()
     private var wake: (() -> Void)?
     private var openings = 0
@@ -120,27 +110,15 @@ final class GogglesRelay {
         lock.withLock {
             session &+= 1
             record = 0
-            chunkSize = RelayFormat.chunkSize
             assembler = RelayAssembler()
             removeAll()
         }
     }
 
-    /// Sends large messages until the next `restart`.
-    func useLargeMessages() { lock.withLock { chunkSize = RelayFormat.largeChunkSize } }
-
-    /// `chunkSize` is only for tests, which don't wait for `useLargeMessages`.
-    func send(_ data: [UInt8], _ flags: RelayFormat.Flags = [], chunkSize: Int? = nil) {
+    func send(_ data: [UInt8], _ flags: RelayFormat.Flags = []) {
         let wake: (() -> Void)? = lock.withLock {
             guard self.wake != nil else { return nil }
-            var packets = RelayFormat.packets(data, flags: flags, session: session, record: record,
-                                              chunkSize: chunkSize ?? self.chunkSize, seq: &seq)
-            if record == 0 {
-                // Tries a large message. As a repeated record it only shows in the mod's stats, and isn't missed if lost.
-                let trial = [UInt8](repeating: 0, count: RelayFormat.largeChunkSize)
-                packets += RelayFormat.packets(trial, flags: .probe, session: session, record: 0,
-                                               chunkSize: trial.count, seq: &seq)
-            }
+            let packets = RelayFormat.packets(data, flags: flags, session: session, record: record, seq: &seq)
             record += 1
             queue += packets
             queued += packets.reduce(0) { $0 + $1.count }

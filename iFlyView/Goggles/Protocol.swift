@@ -43,10 +43,7 @@ struct DumlFrame {
         return f
     }
 
-    /// What DJI's v1 format, the one of `encoded`, takes as payload.
-    static let maxPayload = 1023 - 13
-
-    /// The same message in DJI's v2 format, which holds up to 65535 bytes. Only for requests that want no answer.
+    /// The same message in DJI's v2 format, which holds up to 65535 bytes instead of 1023. Only for requests that want no answer.
     func encodedV2() -> [UInt8] {
         let n = 29 + payload.count
         func address(_ packed: UInt8) -> [UInt8] { [packed >> 5, packed & 0x1F] }
