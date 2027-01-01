@@ -7,7 +7,9 @@ final class FrameEncoder {
     private let emit: ([UInt8], UInt64, Bool) -> Void
     private let session: VTCompressionSession
 
-    init?(width: Int, height: Int, bitrate: Int, emit: @escaping ([UInt8], UInt64, Bool) -> Void) {
+    /// `frameRate` is a hint, for more than the usual 60 pictures a second.
+    init?(width: Int, height: Int, bitrate: Int, frameRate: Int? = nil,
+          emit: @escaping ([UInt8], UInt64, Bool) -> Void) {
         var session: VTCompressionSession?
         VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
                                    codecType: kCMVideoCodecType_H264, encoderSpecification: nil,
@@ -18,7 +20,7 @@ final class FrameEncoder {
         self.emit = emit
         // What the cable takes with small messages, and with large ones a bit less than H.264 allows for 1080p60.
         let peak = bitrate > 12_000_000 ? 60_000_000 : 14_000_000
-        let settings: [CFString: Any] = [
+        var settings: [CFString: Any] = [
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
             kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_AutoLevel,
@@ -30,6 +32,7 @@ final class FrameEncoder {
             kVTCompressionPropertyKey_TransferFunction: kCVImageBufferTransferFunction_ITU_R_709_2,
             kVTCompressionPropertyKey_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2
         ]
+        if let frameRate { settings[kVTCompressionPropertyKey_ExpectedFrameRate] = frameRate }
         for (key, value) in settings {
             let status = VTSessionSetProperty(session, key: key, value: value as CFTypeRef)
             if status != noErr { AppLog.write("Encoder: \(key) not set (\(status))") }
