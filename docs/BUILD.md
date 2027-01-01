@@ -33,7 +33,8 @@ picture fills in within about a second. The goggles give out their Wi-Fi name an
 phone is approved. In the simulator the app connects to `127.0.0.1` instead.
 
 Stream mode (experimental) goes the other way over USB: the app cuts H.264 into DJI messages and sends them to the iFlyView
-mod on the goggles, which needs tinkerglass. For a video, the phone plays the file as well, for the sound, and its clock
+mod on the goggles, which needs tinkerglass. Each session starts with small messages and switches to larger ones once the
+mod says that one got through. For a video, the phone plays the file as well, for the sound, and its clock
 says when each picture goes out. The phone's screen comes from the `ScreenShare` broadcast extension. It encodes the
 pictures, because iOS doesn't let apps do that in the background, and hands them to the app over `127.0.0.1`. The app plays
 silence meanwhile, so that iOS keeps it running.
