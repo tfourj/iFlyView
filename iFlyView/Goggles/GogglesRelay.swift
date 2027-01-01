@@ -73,6 +73,8 @@ struct RelayStats: Equatable {
     var messages = 0, records = 0, lost = 0, bytes = 0
     /// Data in the largest message, 0 if the mod is too old to tell.
     var largest = 0
+    /// The most pictures a second that the goggles show, 0 if the mod is too old to tell.
+    var refreshRate = 0
 
     var takesLargeMessages: Bool { largest >= RelayFormat.largeChunkSize }
 
@@ -86,6 +88,7 @@ struct RelayStats: Equatable {
         lost = number(8)
         bytes = number(12) | number(16) << 32
         if b.count >= 24 { largest = number(20) }
+        if b.count >= 28 { refreshRate = number(24) }
     }
 }
 

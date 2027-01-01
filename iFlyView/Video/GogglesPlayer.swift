@@ -140,13 +140,16 @@ final class GogglesPlayer: ObservableObject {
             try display.open()
             try await display.prepareForVideo()
             let bitrate = try await display.usableBitrate(wanted)
+            let standard = GogglesDisplay.standardRate
+            let isFast = file.rate > Double(standard) + 1 && bitrate == wanted
+            let maxRate = isFast ? try await display.usableFrameRate() : standard
             await MainActor.run {
                 guard self.isOpen, self.phone.currentItem === item else { return }
                 self.duration = file.duration
                 self.phase = .ready
                 self.seek(to: position, thenPlays: true)
             }
-            return try await self.stream(file, clock: item, bitrate: bitrate)
+            return try await self.stream(file, clock: item, bitrate: bitrate, maxRate: maxRate)
         } finished: { text in
             guard self.isOpen, opening == self.openings else { return }
             guard let text else { return self.close() }     // something else is on the goggles now
@@ -156,13 +159,16 @@ final class GogglesPlayer: ObservableObject {
     }
 
     /// Sends pictures until the task is cancelled or the connection ends.
-    private func stream(_ file: VideoFile, clock item: AVPlayerItem, bitrate: Int) async throws -> String {
-        let display = display
+    private func stream(_ file: VideoFile, clock item: AVPlayerItem, bitrate: Int,
+                        maxRate: Int) async throws -> String {
+        let display = display, standardRate = GogglesDisplay.standardRate
         guard let encoder = FrameEncoder(width: GogglesDisplay.width, height: GogglesDisplay.height, bitrate: bitrate,
+                                         frameRate: maxRate > standardRate ? maxRate : nil,
                                          emit: { display.send($0, pts: $1, isKeyframe: $2) })
         else { throw GogglesDisplay.Failure("No video encoder") }
 
         let backlogLimit = GogglesDisplay.backlogLimit(bitrate)
+        var maxRate = maxRate
         var reader: VideoFileReader?
         var next: VideoFileReader.Frame?
         var held: CVPixelBuffer?            // on the goggles now
@@ -179,7 +185,7 @@ final class GogglesPlayer: ObservableObject {
         }
         func jump(to target: Double) throws {
             next = nil
-            reader = try file.reader(from: target)
+            reader = try file.reader(from: target, maxRate: maxRate)
             next = try reader?.next()
         }
 
@@ -207,6 +213,13 @@ final class GogglesPlayer: ObservableObject {
             let early = frame.time - clock - display.latency
             if early > 0.001 {
                 try await Task.sleep(for: .seconds(min(early, 0.02)), tolerance: .zero)
+                continue
+            }
+            if early < -0.5, maxRate > standardRate {
+                AppLog.write("The phone can't keep up with \(maxRate) fps, using \(standardRate)")
+                maxRate = standardRate
+                try jump(to: clock + 0.3)
+                log.skip()
                 continue
             }
             if early < -1 {                 // too slow a file to catch up picture by picture

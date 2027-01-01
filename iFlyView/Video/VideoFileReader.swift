@@ -3,9 +3,11 @@ import AVFoundation
 /// A video file whose pictures are read upright and made to fit the goggles' panel, with black bars where needed.
 struct VideoFile {
     let duration: Double
+    /// Pictures a second in the file.
+    let rate: Double
     private let asset: AVAsset
     private let track: AVAssetTrack
-    private let composition: AVVideoComposition
+    private let composition: AVMutableVideoComposition
 
     init(url: URL, size: CGSize) async throws {
         let asset = AVURLAsset(url: url)
@@ -29,7 +31,6 @@ struct VideoFile {
         instruction.layerInstructions = [layer]
         let composition = AVMutableVideoComposition()
         composition.renderSize = size
-        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(min(60, max(24, rate.rounded()))))
         composition.instructions = [instruction]
         composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
         composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
@@ -39,11 +40,14 @@ struct VideoFile {
         self.track = track
         self.composition = composition
         self.duration = duration.seconds
+        self.rate = Double(rate)
     }
 
-    /// Reads from `start`, or from just before the end if that is later.
-    func reader(from start: Double) throws -> VideoFileReader {
-        try VideoFileReader(asset: asset, track: track, composition: composition,
+    /// Reads from `start`, or from just before the end if that is later, with at most `maxRate` pictures a second.
+    func reader(from start: Double, maxRate: Int) throws -> VideoFileReader {
+        let used = min(Double(maxRate), max(24, rate.rounded()))
+        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(used))
+        return try VideoFileReader(asset: asset, track: track, composition: composition,
                             start: max(0, min(start, duration - 0.1)))
     }
 }

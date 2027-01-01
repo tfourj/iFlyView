@@ -18,6 +18,8 @@ enum StreamBitrate {
 /// The phone's side of a connection to PC Display on the goggles, through the iFlyView mod. For any thread.
 final class GogglesDisplay {
     static let width = 1920, height = 1080
+    /// Pictures a second that all goggles show.
+    static let standardRate = 60
 
     struct Failure: LocalizedError {
         let errorDescription: String?
@@ -121,14 +123,24 @@ final class GogglesDisplay {
     func usableBitrate(_ wanted: Int) async throws -> Int {
         let limit = StreamBitrate.smallLimit * 1_000_000
         guard wanted > limit else { return wanted }
+        if try await waitForLargeMessages() { return wanted }
+        AppLog.write("Large messages don't get through, using \(StreamBitrate.smallLimit) Mbit/s")
+        return limit
+    }
+
+    /// The most pictures a second to send: 100 to the Goggles 3, 60 to others or with small messages.
+    func usableFrameRate() async throws -> Int {
+        try await waitForLargeMessages() ? max(Self.standardRate, stats.refreshRate) : Self.standardRate
+    }
+
+    private func waitForLargeMessages() async throws -> Bool {
         for attempt in 0..<20 {
-            if stats.takesLargeMessages { return wanted }
+            if stats.takesLargeMessages { return true }
             if attempt % 6 == 0 { ping() }          // the mod only sends its counts when they changed
             try await Task.sleep(for: .milliseconds(100))
             try check()
         }
-        AppLog.write("Large messages don't get through, using \(StreamBitrate.smallLimit) Mbit/s")
-        return limit
+        return false
     }
 
     /// Drops what is still queued. The mod ends PC Display's connection when it hears of a new session.
