@@ -69,7 +69,7 @@ final class ScreenShare: ObservableObject {
     private func start(_ connection: NWConnection) {
         AppLog.write("Screen share started")
         count += 1
-        let number = count, wanted = bitrate() * 1_000_000
+        let number = count, bitrate = bitrate() * 1_000_000
         let link = ExtensionLink(connection: connection, queue: queue, display: display)
         isActive = true
         status = ""
@@ -77,7 +77,6 @@ final class ScreenShare: ObservableObject {
         task = display.run { [weak self] display in
             try display.open()
             try await display.prepareForVideo()
-            let bitrate = try await display.usableBitrate(wanted)
             link.start(bitrate: bitrate)
             var progress = DisplayProgress()
             while true {

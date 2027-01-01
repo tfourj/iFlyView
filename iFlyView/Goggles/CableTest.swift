@@ -1,34 +1,25 @@
 import Foundation
 
-/// Measures how much the USB connection takes: sends messages at rising rates and compares what the mod counted. Then
-/// does the same with larger messages, if those get through.
+/// Measures how much the USB connection takes: sends messages at rising rates and compares what the mod counted.
 enum CableTest {
     private static let seconds = 3
 
     static func run(on display: GogglesDisplay, progress: (String) -> Void) async throws -> String {
         var lines: [String] = []
-        for (size, rates) in [(RelayFormat.chunkSize, [8, 12, 16, 24]), (3700, [16, 32, 64, 96]),
-                              (RelayFormat.largeChunkSize, [16, 32, 64, 96])] {
-            for megabits in rates {
-                let name = String(format: "%.0f KB at %d Mbit/s", Double(size) / 1000, megabits)
-                progress((lines + ["\(name): testing"]).joined(separator: "\n"))
-                let (result, isLimit) = try await measure(display, size: size, megabits: megabits)
-                lines.append("\(name): \(result)")
-                AppLog.write("Speed test: \(lines.last!)")
-                if isLimit { break }
-            }
-            if !display.stats.takesLargeMessages {
-                lines.append("Larger messages don't get through")
-                AppLog.write("Speed test: \(lines.last!)")
-                break
-            }
+        for megabits in [8, 16, 32, 64, 96] {
+            progress((lines + ["\(megabits) Mbit/s: testing"]).joined(separator: "\n"))
+            let (result, isLimit) = try await measure(display, megabits: megabits)
+            lines.append("\(megabits) Mbit/s: \(result)")
+            AppLog.write("Speed test: \(lines.last!)")
+            if isLimit { break }
         }
         return lines.joined(separator: "\n")
     }
 
     /// The result as text, and whether a higher rate makes no sense.
-    private static func measure(_ display: GogglesDisplay, size: Int, megabits: Int) async throws -> (String, Bool) {
+    private static func measure(_ display: GogglesDisplay, megabits: Int) async throws -> (String, Bool) {
         try display.open()
+        let size = RelayFormat.chunkSize
         let probe = [UInt8](repeating: 0xA5, count: size)
         let total = megabits * 1_000_000 / 8 / size * seconds
         let ticks = seconds * 100

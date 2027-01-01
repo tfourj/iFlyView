@@ -1,12 +1,9 @@
 import Foundation
 
-/// The bitrate of what is sent to the goggles, in Mbit/s. Tested up to 24 with small messages
-/// and up to 96 with large ones.
+/// The bitrate of what is sent to the goggles, in Mbit/s. The cable takes at least 64.
 enum StreamBitrate {
     static let key = "playerMegabits"
     static let choices = [4, 8, 12, 20, 30, 50]
-    /// The most with small messages.
-    static let smallLimit = 12
     static let standard = 20
 
     static var current: Int {
@@ -119,28 +116,14 @@ final class GogglesDisplay {
                        otherwise: "PC Display did not answer")
     }
 
-    /// The bitrate to use, in bit/s: lower than `wanted` if that needs large messages and they don't get through.
-    func usableBitrate(_ wanted: Int) async throws -> Int {
-        let limit = StreamBitrate.smallLimit * 1_000_000
-        guard wanted > limit else { return wanted }
-        if try await waitForLargeMessages() { return wanted }
-        AppLog.write("Large messages don't get through, using \(StreamBitrate.smallLimit) Mbit/s")
-        return limit
-    }
-
-    /// The most pictures a second to send: 100 to the Goggles 3, 60 to others or with small messages.
+    /// The most pictures a second to send: 100 to the Goggles 3, 60 to others.
     func usableFrameRate() async throws -> Int {
-        try await waitForLargeMessages() ? max(Self.standardRate, stats.refreshRate) : Self.standardRate
-    }
-
-    private func waitForLargeMessages() async throws -> Bool {
-        for attempt in 0..<20 {
-            if stats.takesLargeMessages { return true }
+        for attempt in 0..<20 where stats.refreshRate == 0 {
             if attempt % 6 == 0 { ping() }          // the mod only sends its counts when they changed
             try await Task.sleep(for: .milliseconds(100))
             try check()
         }
-        return false
+        return max(Self.standardRate, stats.refreshRate)
     }
 
     /// Drops what is still queued. The mod ends PC Display's connection when it hears of a new session.
@@ -182,8 +165,7 @@ final class GogglesDisplay {
                    isKeyframe ? [.video, .keyframe] : .video)
     }
 
-    /// Sends the data as one message.
-    func sendProbe(_ data: [UInt8]) { relay.send(data, .probe, chunkSize: data.count) }
+    func sendProbe(_ data: [UInt8]) { relay.send(data, .probe) }
 
     /// Has the mod send its counts, which shows that it runs. Leaves PC Display alone. Call from the main thread.
     func askMod() { if !isBusy { relay.send([], .probe) } }
@@ -208,15 +190,7 @@ final class GogglesDisplay {
             answeredAt = .now
         }
         if flags.contains(.stats) {
-            guard let new = RelayStats(data) else { return }
-            let isFirst = lock.withLock {
-                defer { counts = new }
-                return new.takesLargeMessages && !counts.takesLargeMessages
-            }
-            if isFirst {
-                relay.useLargeMessages()
-                AppLog.write("Large messages get through")
-            }
+            if let new = RelayStats(data) { lock.withLock { counts = new } }
         } else if flags.contains(.needsKeyframe) {
             lock.withLock { needsKeyframe = true }
         } else if flags.contains(.closed) {
